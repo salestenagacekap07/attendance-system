@@ -589,8 +589,8 @@
       <div class="brand">
         <div class="brand-icon">🏢</div>
         <div>
-          <h1>Operations Command Center & Payroll Engine</h1>
-          <div class="brand-sub">Malaysian Cleaning & Facility Management | OPS Executive & Accounts Portal</div>
+          <h1>Operations Command Center & Attendance Portal</h1>
+          <div class="brand-sub">Malaysian Cleaning & Facility Management | OPS Attendance & Accounts Dispatch</div>
         </div>
       </div>
       <div class="top-actions">
@@ -626,7 +626,7 @@
       <div class="kpi-card">
         <div class="kpi-label">Absent Today <span>🔴</span></div>
         <div class="kpi-val" id="kpiAbsent" style="color:#dc2626;">0</div>
-        <div class="kpi-sub">Flagged for deduction</div>
+        <div class="kpi-sub">Flagged today</div>
       </div>
       <div class="kpi-card">
         <div class="kpi-label">Pending PIC Approvals <span>⏳</span></div>
@@ -634,18 +634,17 @@
         <div class="kpi-sub">Mobile WhatsApp clock-ins</div>
       </div>
       <div class="kpi-card">
-        <div class="kpi-label">Month Net Payroll <span>💰</span></div>
-        <div class="kpi-val" id="kpiPayroll" style="color:#1e3a8a; font-size:1.5rem;">RM 0.00</div>
-        <div class="kpi-sub" id="kpiPayrollSub">Auto-calculated net</div>
+        <div class="kpi-label">Month Advances <span>💵</span></div>
+        <div class="kpi-val" id="kpiAdvances" style="color:#b45309; font-size:1.5rem;">RM 0.00</div>
+        <div class="kpi-sub" id="kpiAdvancesSub">0 advance requests this month</div>
       </div>
     </div>
 
     <!-- Navigation Tabs -->
     <div class="tabs-bar">
       <button type="button" class="tab-btn active" data-tab="tab-sites">🏢 Site Management</button>
-      <button type="button" class="tab-btn" data-tab="tab-workers">👥 Worker Directory & Rates</button>
-      <button type="button" class="tab-btn" data-tab="tab-attendance">📋 Daily Attendance Sheet</button>
-      <button type="button" class="tab-btn" data-tab="tab-payroll">💰 Salary Engine & Accounts Report</button>
+      <button type="button" class="tab-btn" data-tab="tab-workers">👥 Worker Directory</button>
+      <button type="button" class="tab-btn" data-tab="tab-attendance">📋 Daily Attendance Sheet & Advances</button>
       <button type="button" class="tab-btn" data-tab="tab-live">📱 Live Mobile Clock-In & PIC Feed</button>
     </div>
 
@@ -743,29 +742,32 @@
     <!-- ========================================================================= -->
     <!-- MODULE 3: ATTENDANCE SYSTEM & DAILY SHEET -->
     <!-- ========================================================================= -->
+    <!-- MODULE 3: DAILY ATTENDANCE SHEET, DATE RANGE GENERATOR, ADVANCES & DISPATCH -->
+    <!-- ========================================================================= -->
     <div id="tab-attendance" class="tab-content" style="display:none;">
       <div class="panel">
         <div class="panel-header">
           <div>
-            <h2 class="panel-title"><span>📋</span> Site Attendance Sheet & Monthly Roster</h2>
+            <h2 class="panel-title"><span>📋</span> Daily Attendance Sheet & Cleaner Advances</h2>
             <p class="panel-desc">
-              Auto-generate monthly schedule, track how many times each person attended, and update daily records.
+              Select a site and any date range (or quick Month/Year) to create an attendance sheet, record cleaner Advance Requests (RM), and send directly to Accounts (<code>acctcm06@gmail.com</code>) or other recipients.
             </p>
           </div>
           <div style="display:flex; gap:8px; flex-wrap:wrap;">
             <button type="button" class="btn-secondary" id="openManageHolidaysBtn" title="Manage Malaysian national & state public holidays">🇲🇾 Public Holidays</button>
-            <button type="button" class="btn-success" id="btnAutoGenerateMonth" title="Auto-populate standard working days for all workers at this site">⚡ Auto-Generate Monthly Schedule</button>
+            <button type="button" class="btn-warning" id="openAddAdvanceBtn" style="background:#d97706; color:#fff; border:none;" title="Record a cleaner advance request in RM">💵 + Add Advance (RM)</button>
             <button type="button" class="btn-accent" id="openUpdateAttBtn">✍️ Update Worker Attendance</button>
           </div>
         </div>
 
-        <div class="filter-bar">
-          <div style="flex:2; min-width:220px;">
-            <label for="attSiteSelect">Select Site (Required)</label>
+        <!-- Step 1: Site & Period / Custom Date Range Controls -->
+        <div class="filter-bar" style="flex-wrap:wrap; align-items:flex-end;">
+          <div style="flex:2; min-width:210px;">
+            <label for="attSiteSelect">1. Select Site (Required)</label>
             <select id="attSiteSelect"></select>
           </div>
-          <div style="flex:1; min-width:140px;">
-            <label for="attYearSelect">Year</label>
+          <div style="flex:1; min-width:110px;">
+            <label for="attYearSelect">Quick Year</label>
             <select id="attYearSelect">
               <option value="2026" selected>2026</option>
               <option value="2027">2027</option>
@@ -791,8 +793,8 @@
               <option value="2025">2025</option>
             </select>
           </div>
-          <div style="flex:1; min-width:160px;">
-            <label for="attMonthSelect">Month</label>
+          <div style="flex:1; min-width:135px;">
+            <label for="attMonthSelect">Quick Month</label>
             <select id="attMonthSelect">
               <option value="1">January</option>
               <option value="2">February</option>
@@ -808,45 +810,97 @@
               <option value="12">December</option>
             </select>
           </div>
-          <div style="align-self: flex-end;">
-            <button type="button" class="btn" id="loadAttSheetBtn">Load Sheet</button>
+          <div style="flex:1; min-width:145px;">
+            <label for="attStartDate">From Date *</label>
+            <input type="date" id="attStartDate" />
+          </div>
+          <div style="flex:1; min-width:145px;">
+            <label for="attEndDate">To Date *</label>
+            <input type="date" id="attEndDate" />
+          </div>
+          <div style="display:flex; gap:8px; flex-wrap:wrap;">
+            <button type="button" class="btn-success" id="btnAutoGenerateMonth" title="Create attendance sheet for the selected site & date range without overwriting existing records">⚡ Create Attendance Sheet</button>
+            <button type="button" class="btn" id="loadAttSheetBtn">🔍 Load Sheet</button>
           </div>
         </div>
 
-        <!-- Monthly Info Banner -->
+        <!-- Post-Creation & Accounts Dispatch Action Bar -->
+        <div id="attDispatchBar" style="background:#f0fdf4; border:1px solid #86efac; border-radius:10px; padding:12px 16px; margin-bottom:16px; display:none; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px;">
+          <div id="attDispatchSummary" style="font-size:0.88rem; color:#166534;">
+            <!-- Populated dynamically -->
+          </div>
+          <div style="display:flex; gap:8px; flex-wrap:wrap;">
+            <button type="button" class="btn-success" id="openEmailAccountsBtn">✉️ Send Sheet to Accounts (acctcm06@gmail.com + Others)</button>
+            <button type="button" class="btn-secondary" id="printAttendanceBtn">🖨️ Print / Save PDF (A4)</button>
+          </div>
+        </div>
+
+        <!-- Period Info Banner -->
         <div id="attSheetBanner" style="background:#eff6ff; border:1px solid #bfdbfe; border-radius:8px; padding:12px 16px; margin-bottom:16px; font-size:0.88rem; color:#1e40af; display:none;">
           <!-- Populated dynamically -->
         </div>
 
-        <!-- SECTION A: Monthly Attendance Summary by Worker (How many times attended) -->
+        <!-- SECTION A: Attendance Summary by Worker (with Advance Requested RM) -->
         <div style="margin-bottom:24px;">
           <h3 style="font-size:1.05rem; font-weight:700; margin:0 0 8px; display:flex; align-items:center; gap:8px;">
-            <span>📊</span> Monthly Attendance Summary (How Many Times Each Person Attended)
+            <span>📊</span> Attendance Sheet Summary (Days Attended & Advance Requested RM)
           </h3>
           <div class="table-container">
             <table>
               <thead>
                 <tr>
                   <th>Worker Name</th>
-                  <th>Employee Code</th>
+                  <th>Code</th>
                   <th>Category</th>
-                  <th style="background:#e0f2fe; color:#0369a1; font-weight:800;">Times Attended in Month</th>
-                  <th>Normal Days (Mon–Sat) 🟢</th>
-                  <th>Sunday Rest Days ⭐</th>
-                  <th>Public Holidays 🟣</th>
-                  <th>Absent Days 🔴</th>
-                  <th>Half Days 🟡</th>
-                  <th>Total OT Hours ⏱️</th>
+                  <th style="background:#e0f2fe; color:#0369a1; font-weight:800;">Times Attended</th>
+                  <th>Normal (Mon–Sat) 🟢</th>
+                  <th>Sunday ⭐</th>
+                  <th>PH 🟣</th>
+                  <th>Absent 🔴</th>
+                  <th>Half Day 🟡</th>
+                  <th>Late (h)</th>
+                  <th>OT (h) ⏱️</th>
+                  <th style="background:#fef3c7; color:#92400e; font-weight:800;">Advance Requested (RM) 💵</th>
                 </tr>
               </thead>
               <tbody id="attSummaryTableBody">
-                <tr><td colspan="10" style="text-align:center; padding:16px; color:#64748b;">Loading summary...</td></tr>
+                <tr><td colspan="12" style="text-align:center; padding:16px; color:#64748b;">Select a site and date range to load attendance sheet...</td></tr>
               </tbody>
+              <tfoot id="attSummaryTableFoot" style="font-weight:800; background:#f8fafc;"></tfoot>
             </table>
           </div>
         </div>
 
-        <!-- SECTION B: Detailed Daily Activity Records -->
+        <!-- SECTION B: Cleaner Advance Requests (RM) in Selected Period -->
+        <div style="margin-bottom:24px;">
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px; flex-wrap:wrap; gap:8px;">
+            <h3 style="font-size:1.05rem; font-weight:700; margin:0; display:flex; align-items:center; gap:8px;">
+              <span>💵</span> Cleaner Advance Requests (RM) — Included in Attendance Sheet
+            </h3>
+            <button type="button" class="btn-secondary btn-sm" id="openAddAdvanceInlineBtn" style="border-color:#f59e0b; color:#b45309; font-weight:700;">➕ Record Advance Request (RM)</button>
+          </div>
+          <div class="table-container">
+            <table>
+              <thead>
+                <tr>
+                  <th>Request Date</th>
+                  <th>Worker Name</th>
+                  <th>Code</th>
+                  <th>Category</th>
+                  <th style="background:#fef3c7; color:#92400e;">Advance Amount (RM)</th>
+                  <th>Remarks / Reason</th>
+                  <th style="text-align:right;">Action</th>
+                </tr>
+              </thead>
+              <tbody id="attAdvancesTableBody">
+                <tr><td colspan="7" style="text-align:center; padding:14px; color:#64748b;">No advance requests recorded for this period.</td></tr>
+              </tbody>
+              <tfoot id="attAdvancesTableFoot" style="font-weight:800; background:#fffbeb;"></tfoot>
+            </table>
+          </div>
+        </div>
+
+        <!-- SECTION C: Detailed Daily Activity Records -->
         <div>
           <h3 style="font-size:1.05rem; font-weight:700; margin:0 0 8px; display:flex; align-items:center; gap:8px;">
             <span>📋</span> Detailed Daily Attendance Records
@@ -869,7 +923,7 @@
                 </tr>
               </thead>
               <tbody id="attSheetTableBody">
-                <tr><td colspan="11" style="text-align:center; padding:20px; color:#64748b;">Select a site to view attendance sheet.</td></tr>
+                <tr><td colspan="11" style="text-align:center; padding:20px; color:#64748b;">Select a site and date range to view attendance sheet.</td></tr>
               </tbody>
             </table>
           </div>
@@ -879,112 +933,7 @@
     </div>
 
     <!-- ========================================================================= -->
-    <!-- MODULE 4: SALARY CALCULATION & ACCOUNTS REPORT -->
-    <!-- ========================================================================= -->
-    <div id="tab-payroll" class="tab-content" style="display:none;">
-      <div class="panel">
-        <div class="panel-header">
-          <div>
-            <h2 class="panel-title"><span>💰</span> Salary Calculation Engine & Accounts Dispatch</h2>
-            <p class="panel-desc">
-              Strict Malaysian facility salary logic: Auto-counted working days, unpaid break deduction, late/absent deductions, and OT pay.
-            </p>
-          </div>
-          <div style="display:flex; gap:8px; flex-wrap:wrap;">
-            <button type="button" class="btn-success" id="openEmailAccountsBtn">✉️ Send Report to Accounts (acctcm06@gmail.com)</button>
-            <button type="button" class="btn-secondary" id="printPayrollBtn">🖨️ Export PDF / Print (Single Page)</button>
-          </div>
-        </div>
-
-        <div class="filter-bar">
-          <div style="flex:2; min-width:220px;">
-            <label for="payrollSiteSelect">Select Site</label>
-            <select id="payrollSiteSelect"></select>
-          </div>
-          <div style="flex:1; min-width:140px;">
-            <label for="payrollYearSelect">Year</label>
-            <select id="payrollYearSelect">
-              <option value="2026" selected>2026</option>
-              <option value="2027">2027</option>
-              <option value="2028">2028</option>
-              <option value="2029">2029</option>
-              <option value="2030">2030</option>
-              <option value="2031">2031</option>
-              <option value="2032">2032</option>
-              <option value="2033">2033</option>
-              <option value="2034">2034</option>
-              <option value="2035">2035</option>
-              <option value="2036">2036</option>
-              <option value="2037">2037</option>
-              <option value="2038">2038</option>
-              <option value="2039">2039</option>
-              <option value="2040">2040</option>
-              <option value="2041">2041</option>
-              <option value="2042">2042</option>
-              <option value="2043">2043</option>
-              <option value="2044">2044</option>
-              <option value="2045">2045</option>
-              <option value="2046">2046</option>
-              <option value="2025">2025</option>
-            </select>
-          </div>
-          <div style="flex:1; min-width:160px;">
-            <label for="payrollMonthSelect">Month</label>
-            <select id="payrollMonthSelect">
-              <option value="1">January</option>
-              <option value="2">February</option>
-              <option value="3">March</option>
-              <option value="4">April</option>
-              <option value="5">May</option>
-              <option value="6">June</option>
-              <option value="7">July</option>
-              <option value="8">August</option>
-              <option value="9">September</option>
-              <option value="10">October</option>
-              <option value="11">November</option>
-              <option value="12">December</option>
-            </select>
-          </div>
-          <div style="align-self: flex-end;">
-            <button type="button" class="btn" id="calculatePayrollBtn">Calculate Salary</button>
-          </div>
-        </div>
-
-        <!-- Formula Callout -->
-        <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:8px; padding:12px 16px; margin-bottom:16px; font-size:0.83rem; color:#475569;">
-          <strong>🧮 Salary Rules Active:</strong> 
-          Per Day = Base Salary ÷ Auto-Counted Working Days | Net Hours = Gross Hours − Break (Unpaid) | Per Hour = Per Day ÷ Net Hours | Late: Deduct Per Hour × Late Hours | Absent: Deduct 1× Per Day | Half Day: Deduct 0.5× Per Day | <strong>OT Rates: 1.5× Hourly Rate (Mon–Sat) & 2.0× Hourly Rate (Sunday / Public Holiday)</strong>.
-        </div>
-
-        <!-- Payroll Breakdown Table -->
-        <div class="table-container">
-          <table>
-            <thead>
-              <tr>
-                <th>Worker Name & Code</th>
-                <th>Type & Mode</th>
-                <th>Base Salary</th>
-                <th style="background:#fef3c7; color:#92400e;">Days Worked Breakdown (Formula)</th>
-                <th>Scheduled Days</th>
-                <th>Net Hours/Day</th>
-                <th>Rates (Day / Hr)</th>
-                <th>Attendance Summary</th>
-                <th>Deductions</th>
-                <th>Overtime Pay (1.5x / 2.0x)</th>
-                <th style="background:#f1f5f9; font-weight:800;">Net Payable (RM)</th>
-              </tr>
-            </thead>
-            <tbody id="payrollTableBody">
-              <tr><td colspan="11" style="text-align:center; padding:20px; color:#64748b;">Select site and click Calculate Salary.</td></tr>
-            </tbody>
-            <tfoot id="payrollTableFoot" style="font-weight:800; background:#f8fafc;"></tfoot>
-          </table>
-        </div>
-      </div>
-    </div>
-
-    <!-- ========================================================================= -->
-    <!-- MODULE 5: LIVE MOBILE CLOCK-IN & PIC PHONE FEED -->
+    <!-- MODULE 4: LIVE MOBILE CLOCK-IN & PIC PHONE FEED -->
     <!-- ========================================================================= -->
     <div id="tab-live" class="tab-content" style="display:none;">
       <div class="panel">
@@ -1037,18 +986,18 @@
   </div>
 
   <!-- ========================================================================= -->
-  <!-- DEDICATED 1-PAGE PRINTABLE PAYROLL REPORT (A4 LANDSCAPE) -->
+  <!-- DEDICATED 1-PAGE PRINTABLE ATTENDANCE SHEET & ADVANCES (A4 LANDSCAPE) -->
   <!-- ========================================================================= -->
   <div id="printReportView">
     <div class="print-header">
       <div>
         <h2 style="margin:0; font-size:14pt; color:#0f172a;">MALAYSIAN FACILITY & CLEANING OPERATIONS</h2>
         <div style="font-size:9pt; font-weight:700; color:#475569; text-transform:uppercase; margin-top:2px;">
-          MONTHLY WORKER ATTENDANCE & PAYROLL STATEMENT — ACCOUNTS COPY
+          SITE ATTENDANCE SHEET & CLEANER ADVANCE REQUESTS — ACCOUNTS COPY
         </div>
       </div>
       <div style="text-align:right; font-size:8pt; color:#64748b;">
-        Recipient: <strong>acctcm06@gmail.com</strong><br/>
+        Recipient(s): <strong id="printRecipientsText">acctcm06@gmail.com</strong><br/>
         Printed: <span id="printTimestamp"></span>
       </div>
     </div>
@@ -1066,13 +1015,12 @@
         <tr>
           <th>Worker Name & Code</th>
           <th>Category</th>
-          <th>Base Salary</th>
-          <th style="background:#e2e8f0;">Days Worked Breakdown (Formula)</th>
-          <th>Rates (Day / Hr)</th>
-          <th>Attendance (Pres / Abs / Late)</th>
-          <th>Deductions</th>
-          <th>OT (1.5x / 2.0x)</th>
-          <th style="background:#cbd5e1; font-weight:800;">Net Payable (RM)</th>
+          <th style="background:#e2e8f0;">Days Attended Breakdown</th>
+          <th>Present / Absent / Half / Leave</th>
+          <th>Late (h)</th>
+          <th>OT (h)</th>
+          <th style="background:#fef3c7; font-weight:800;">Advance Requested (RM)</th>
+          <th>Advance Details / Remarks</th>
         </tr>
       </thead>
       <tbody id="printTableBody"></tbody>
@@ -1359,34 +1307,79 @@
     </div>
   </div>
 
-  <!-- Modal: Send Email to Accounts -->
-  <div class="modal-backdrop" id="emailModal">
-    <div class="modal-box">
+  <!-- Modal: Record Cleaner Advance Request (RM) -->
+  <div class="modal-backdrop" id="advanceModal">
+    <div class="modal-box" style="max-width: 520px;">
       <div class="modal-header">
-        <h3 class="modal-title">✉️ Dispatch Payroll Report to Accounts</h3>
+        <h3 class="modal-title">💵 Record Cleaner Advance Request (RM)</h3>
+        <button type="button" class="modal-close" onclick="closeModal('advanceModal')">&times;</button>
+      </div>
+      <form id="advanceForm">
+        <div class="form-group">
+          <label for="modalAdvSite">Site *</label>
+          <select id="modalAdvSite" required></select>
+        </div>
+        <div class="form-group">
+          <label for="modalAdvWorker">Worker / Cleaner *</label>
+          <select id="modalAdvWorker" required></select>
+        </div>
+        <div class="form-grid-2">
+          <div class="form-group">
+            <label for="modalAdvDate">Request Date *</label>
+            <input type="date" id="modalAdvDate" required />
+          </div>
+          <div class="form-group">
+            <label for="modalAdvAmount">Advance Requested (RM) *</label>
+            <input type="number" step="0.01" min="1" id="modalAdvAmount" placeholder="e.g. 200.00" required />
+          </div>
+        </div>
+        <div class="form-group">
+          <label for="modalAdvRemarks">Remarks / Reason</label>
+          <input type="text" id="modalAdvRemarks" placeholder="e.g. Mid-month salary advance / Medical / Emergency" />
+        </div>
+
+        <div style="display:flex; justify-content:flex-end; gap:10px; margin-top:20px;">
+          <button type="button" class="btn-secondary" onclick="closeModal('advanceModal')">Cancel</button>
+          <button type="submit" class="btn-success" id="btnSubmitAdvance">💾 Save Advance (RM)</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Modal: Send Attendance Sheet to Accounts & Additional Emails -->
+  <div class="modal-backdrop" id="emailModal">
+    <div class="modal-box" style="max-width: 680px;">
+      <div class="modal-header">
+        <h3 class="modal-title">✉️ Send Attendance Sheet & Advances to Accounts</h3>
         <button type="button" class="modal-close" onclick="closeModal('emailModal')">&times;</button>
       </div>
       <form id="emailForm">
         <div class="form-group">
-          <label for="emailRecipient">Accounts Department Email *</label>
-          <input type="email" id="emailRecipient" value="acctcm06@gmail.com" required />
+          <label>Recipient Email Addresses * <span style="font-weight:400; color:var(--muted);">(Accounts default: <code>acctcm06@gmail.com</code> — add any other emails below)</span></label>
+          <div id="emailRecipientsChips" style="display:flex; flex-wrap:wrap; gap:6px; padding:8px; background:#f8fafc; border:1px solid var(--border); border-radius:8px; margin-bottom:8px; min-height:40px; align-items:center;">
+            <!-- Recipient chips rendered dynamically -->
+          </div>
+          <div style="display:flex; gap:8px;">
+            <input type="text" id="extraEmailInput" placeholder="Add another email (e.g. manager@company.com) — comma-separated allowed" style="flex:1;" />
+            <button type="button" class="btn-secondary" id="btnAddExtraEmail" style="white-space:nowrap;">➕ Add Email</button>
+          </div>
         </div>
         <div class="form-group">
           <label for="emailSubject">Subject</label>
           <input type="text" id="emailSubject" readonly />
         </div>
         <div class="form-group">
-          <label for="emailNotes">Additional Notes for Accounts</label>
-          <textarea id="emailNotes" rows="2" placeholder="e.g. Certified by OPS Executive. Ready for payment release."></textarea>
+          <label for="emailNotes">Additional Notes for Accounts / Recipients</label>
+          <textarea id="emailNotes" rows="2" placeholder="e.g. Verified by OPS Executive. Please deduct cleaner advances as listed."></textarea>
         </div>
 
         <div id="emailPreviewBox" style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:8px; padding:12px; font-size:0.82rem; margin-bottom:16px; max-height:220px; overflow-y:auto; font-family:monospace; white-space:pre-wrap;"></div>
 
         <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
-          <button type="button" class="btn-secondary" onclick="copyEmailContent()">📋 Copy Report Text</button>
+          <button type="button" class="btn-secondary" onclick="copyEmailContent()">📋 Copy Sheet Text</button>
           <div style="display:flex; gap:8px;">
             <button type="button" class="btn-secondary" onclick="closeModal('emailModal')">Cancel</button>
-            <button type="submit" class="btn-success" id="btnSubmitEmail">🚀 Send & Open in Gmail (acctcm06@gmail.com)</button>
+            <button type="submit" class="btn-success" id="btnSubmitEmail">🚀 Send & Open in Gmail</button>
           </div>
         </div>
       </form>
@@ -1466,8 +1459,8 @@
     // State Store
     let sites = [];
     let workers = [];
-    let currentPayroll = null;
     let currentAttSheet = null;
+    let emailRecipients = ['acctcm06@gmail.com'];
 
     // Toast Notification
     function showToast(msg) {
@@ -1625,11 +1618,11 @@
         // Populate dropdowns across views
         const opts = sites.map(s => `<option value="${s.id}">${s.name}</option>`).join('');
         document.getElementById('attSiteSelect').innerHTML = opts;
-        document.getElementById('payrollSiteSelect').innerHTML = opts;
         document.getElementById('workerSiteFilter').innerHTML = '<option value="">All Sites</option>' + opts;
         document.getElementById('liveSiteFilter').innerHTML = '<option value="">All Sites</option>' + opts;
         document.getElementById('formWorkerSite').innerHTML = opts;
         document.getElementById('modalAttSite').innerHTML = opts;
+        document.getElementById('modalAdvSite').innerHTML = opts;
 
         // Render Sites Table
         const tbody = document.getElementById('sitesTableBody');
@@ -1911,35 +1904,87 @@
     document.getElementById('workerSearchInput').addEventListener('input', loadWorkers);
 
     // ==========================================
-    // MODULE 3: ATTENDANCE SHEET & SUMMARY
+    // MODULE 3: ATTENDANCE SHEET (DATE RANGE), ADVANCES (RM) & ACCOUNTS DISPATCH
     // ==========================================
-    async function loadAttendanceSheet() {
+    function syncMonthToDateRange() {
+      const y = parseInt(document.getElementById('attYearSelect').value, 10) || new Date().getFullYear();
+      const m = parseInt(document.getElementById('attMonthSelect').value, 10) || (new Date().getMonth() + 1);
+      const lastDay = new Date(y, m, 0).getDate();
+      document.getElementById('attStartDate').value = `${y}-${String(m).padStart(2, '0')}-01`;
+      document.getElementById('attEndDate').value = `${y}-${String(m).padStart(2, '0')}-${String(lastDay).padStart(2, '0')}`;
+    }
+
+    function populateAdvanceWorkerDropdown(siteId) {
+      const sel = document.getElementById('modalAdvWorker');
+      if (!sel) return;
+      const filtered = siteId ? workers.filter(w => String(w.site_id) === String(siteId)) : workers;
+      if (!filtered.length) {
+        sel.innerHTML = '<option value="">No workers assigned to this site</option>';
+        return;
+      }
+      sel.innerHTML = filtered.map(w => `<option value="${w.id}">${w.name} (${w.employee_code || '—'}) — ${w.worker_type}</option>`).join('');
+    }
+
+    async function loadAttendanceSheet(highlightDispatch = false) {
       const siteId = document.getElementById('attSiteSelect').value;
-      const year = document.getElementById('attYearSelect').value;
-      const month = document.getElementById('attMonthSelect').value;
+      let startDate = document.getElementById('attStartDate').value;
+      let endDate = document.getElementById('attEndDate').value;
 
       if (!siteId) return;
+      if (!startDate || !endDate) {
+        syncMonthToDateRange();
+        startDate = document.getElementById('attStartDate').value;
+        endDate = document.getElementById('attEndDate').value;
+      }
+      if (startDate > endDate) {
+        alert('From Date cannot be after To Date.');
+        return;
+      }
 
       try {
-        const res = await fetch(`/api/operations/attendance-sheet?site_id=${siteId}&year=${year}&month=${month}`);
-        currentAttSheet = await res.json();
+        const res = await fetch(`/api/operations/attendance-sheet?site_id=${encodeURIComponent(siteId)}&start_date=${encodeURIComponent(startDate)}&end_date=${encodeURIComponent(endDate)}`);
+        const data = await res.json();
+        if (!res.ok) {
+          alert(data.error || 'Failed to load attendance sheet.');
+          return;
+        }
+        currentAttSheet = data;
 
-        // Update banner
+        const totals = currentAttSheet.totals || {
+          total_workers: 0, total_attended_days: 0, total_absent_days: 0,
+          total_half_days: 0, total_leave_days: 0, total_late_hours: 0,
+          total_ot_hours: 0, total_advance_rm: 0, total_advance_count: 0
+        };
+
+        // Update Accounts Dispatch Bar
+        const dispatchBar = document.getElementById('attDispatchBar');
+        dispatchBar.style.display = 'flex';
+        dispatchBar.style.borderWidth = highlightDispatch ? '2px' : '1px';
+        dispatchBar.style.boxShadow = highlightDispatch ? '0 0 0 3px rgba(34, 197, 94, 0.25)' : 'none';
+        document.getElementById('attDispatchSummary').innerHTML = `
+          <strong>✅ Attendance Sheet Ready:</strong> ${currentAttSheet.site.name} |
+          <strong>Period:</strong> <code>${currentAttSheet.start_date}</code> → <code>${currentAttSheet.end_date}</code> (${currentAttSheet.total_days}d) |
+          <strong>Total Advances:</strong> <strong style="color:#b45309;">RM ${Number(totals.total_advance_rm || 0).toFixed(2)}</strong>
+        `;
+
+        // Update period info banner
         const b = document.getElementById('attSheetBanner');
         b.style.display = 'block';
         b.innerHTML = `
           <strong>Site:</strong> ${currentAttSheet.site.name} |
           <strong>Pattern:</strong> ${currentAttSheet.site.working_days_pattern} |
           <strong>Hours:</strong> ${currentAttSheet.site.working_time_start} - ${currentAttSheet.site.working_time_end} (${currentAttSheet.site.break_time_minutes}m unpaid break) |
-          <strong>Public Holidays in Month:</strong> ${currentAttSheet.public_holidays.length} PH days |
+          <strong>Public Holidays in Period:</strong> ${currentAttSheet.public_holidays.length} PH day(s) |
           <strong>Total Active Workers:</strong> ${currentAttSheet.workers.length}
         `;
 
-        // 1. Render Monthly Attendance Summary (Times Attended)
+        // 1. Render Attendance Summary (with Advance Requested RM)
         const summaryTbody = document.getElementById('attSummaryTableBody');
+        const summaryTfoot = document.getElementById('attSummaryTableFoot');
         const summaries = currentAttSheet.workers_summary || [];
         if (!summaries.length) {
-          summaryTbody.innerHTML = '<tr><td colspan="10" style="text-align:center; padding:16px; color:#64748b;">No workers assigned to this site.</td></tr>';
+          summaryTbody.innerHTML = '<tr><td colspan="12" style="text-align:center; padding:16px; color:#64748b;">No workers assigned to this site.</td></tr>';
+          summaryTfoot.innerHTML = '';
         } else {
           summaryTbody.innerHTML = summaries.map(s => `
             <tr>
@@ -1947,24 +1992,72 @@
               <td><code>${s.employee_code || '—'}</code></td>
               <td><span class="badge ${s.worker_type === 'Cleaner' ? 'badge-monthly' : 'badge-daily'}">${s.worker_type}</span></td>
               <td style="background:#f0fdf4;">
-                <span class="badge badge-present" style="font-size:0.88rem; padding:4px 10px;">
-                  ⭐ ${s.times_attended} Times Attended
+                <span class="badge badge-present" style="font-size:0.86rem; padding:4px 10px;">
+                  ⭐ ${s.times_attended} Days
                 </span>
               </td>
-              <td>${s.present_count} days</td>
-              <td>${s.sunday_work_count > 0 ? `<span style="color:#d97706; font-weight:700;">+${s.sunday_work_count} Sundays</span>` : '0'}</td>
-              <td>${s.ph_work_count > 0 ? `<span style="color:#7c3aed; font-weight:700;">+${s.ph_work_count} PH Days</span>` : '0'}</td>
+              <td>${s.normal_days}d</td>
+              <td>${s.sunday_work_count > 0 ? `<span style="color:#d97706; font-weight:700;">+${s.sunday_work_count} Sun</span>` : '0'}</td>
+              <td>${s.ph_work_count > 0 ? `<span style="color:#7c3aed; font-weight:700;">+${s.ph_work_count} PH</span>` : '0'}</td>
               <td>${s.absent_count > 0 ? `<span style="color:#dc2626; font-weight:700;">${s.absent_count}d</span>` : '0'}</td>
               <td>${s.half_day_count > 0 ? `<span style="color:#d97706; font-weight:700;">${s.half_day_count}d</span>` : '0'}</td>
+              <td>${s.total_late_hours > 0 ? `<span style="color:#dc2626; font-weight:700;">${s.total_late_hours}h</span>` : '0h'}</td>
               <td><strong>${s.total_ot_hours}h</strong></td>
+              <td style="background:#fffbeb; font-weight:800; color:${s.advance_total_rm > 0 ? '#b45309' : '#64748b'};">
+                RM ${Number(s.advance_total_rm || 0).toFixed(2)}
+                ${s.advance_count > 0 ? `<div style="font-size:0.72rem; font-weight:600; color:#92400e;">(${s.advance_count} req)</div>` : ''}
+              </td>
             </tr>
           `).join('');
+
+          summaryTfoot.innerHTML = `
+            <tr>
+              <td colspan="3">SITE TOTALS (${summaries.length} Worker${summaries.length === 1 ? '' : 's'})</td>
+              <td style="background:#dcfce7; color:#166534;">${totals.total_attended_days} Days</td>
+              <td colspan="3"></td>
+              <td style="color:#dc2626;">${totals.total_absent_days}d</td>
+              <td style="color:#d97706;">${totals.total_half_days}d</td>
+              <td style="color:#dc2626;">${totals.total_late_hours}h</td>
+              <td>${totals.total_ot_hours}h</td>
+              <td style="background:#fef3c7; color:#92400e; font-size:1.02rem;">RM ${Number(totals.total_advance_rm || 0).toFixed(2)}</td>
+            </tr>
+          `;
         }
 
-        // 2. Render Detailed Daily Records
+        // 2. Render Cleaner Advance Requests (RM)
+        const advTbody = document.getElementById('attAdvancesTableBody');
+        const advTfoot = document.getElementById('attAdvancesTableFoot');
+        const advances = currentAttSheet.advances || [];
+        if (!advances.length) {
+          advTbody.innerHTML = '<tr><td colspan="7" style="text-align:center; padding:14px; color:#64748b;">No cleaner advance requests recorded between ' + currentAttSheet.start_date + ' and ' + currentAttSheet.end_date + '. Click "💵 + Add Advance (RM)" if any cleaner requested an advance.</td></tr>';
+          advTfoot.innerHTML = '';
+        } else {
+          advTbody.innerHTML = advances.map(a => `
+            <tr>
+              <td><strong style="font-family:monospace;">${a.request_date}</strong></td>
+              <td><strong>${a.worker_name}</strong></td>
+              <td><code>${a.employee_code || '—'}</code></td>
+              <td><span class="badge ${a.worker_type === 'Cleaner' ? 'badge-monthly' : 'badge-daily'}">${a.worker_type}</span></td>
+              <td style="background:#fffbeb; font-weight:800; color:#b45309;">RM ${Number(a.amount || 0).toFixed(2)}</td>
+              <td style="font-size:0.84rem; color:#475569;">${a.remarks || '—'}</td>
+              <td style="text-align:right;">
+                <button type="button" class="btn-danger btn-sm" onclick="deleteAdvanceRequest(${a.id}, '${String(a.worker_name).replace(/'/g, "\\'")}', ${Number(a.amount || 0).toFixed(2)})">🗑️ Remove</button>
+              </td>
+            </tr>
+          `).join('');
+          advTfoot.innerHTML = `
+            <tr>
+              <td colspan="4">TOTAL ADVANCE REQUESTED (${advances.length} Request${advances.length === 1 ? '' : 's'})</td>
+              <td style="color:#92400e; font-size:1.02rem;">RM ${Number(totals.total_advance_rm || 0).toFixed(2)}</td>
+              <td colspan="2"></td>
+            </tr>
+          `;
+        }
+
+        // 3. Render Detailed Daily Records
         const tbody = document.getElementById('attSheetTableBody');
         if (!currentAttSheet.records || !currentAttSheet.records.length) {
-          tbody.innerHTML = '<tr><td colspan="11" style="text-align:center; padding:20px; color:#64748b;">No daily attendance records for this month. Click "⚡ Auto-Generate Monthly Schedule" above to populate all standard working days!</td></tr>';
+          tbody.innerHTML = '<tr><td colspan="11" style="text-align:center; padding:20px; color:#64748b;">No daily attendance records for ' + currentAttSheet.start_date + ' to ' + currentAttSheet.end_date + '. Click "⚡ Create Attendance Sheet" above to populate scheduled working days!</td></tr>';
           return;
         }
 
@@ -1980,6 +2073,7 @@
           else if (r.status === 'OT') badgeClass = 'badge-ot';
 
           const srcLabel = r.source === 'pic_phone' ? '📱 PIC Phone' : (r.source === 'ops_schedule' ? '⚡ Scheduled' : '✍️ Manual');
+          const safeRemarks = String(r.remarks || '').replace(/'/g, "\\'");
 
           return `
             <tr>
@@ -1994,7 +2088,7 @@
               <td><span style="font-size:0.75rem; color:#475569;">${srcLabel}</span></td>
               <td style="font-size:0.83rem; color:#64748b; font-style:italic;">${r.remarks || '—'}</td>
               <td>
-                <button type="button" class="btn-secondary btn-sm" onclick="quickEditAttendance(${r.site_id}, ${r.worker_id}, '${r.attendance_date.substring(0, 10)}', '${r.status}', '${r.in_time || ''}', '${r.out_time || ''}', '${r.remarks || ''}')">✏️ Edit</button>
+                <button type="button" class="btn-secondary btn-sm" onclick="quickEditAttendance(${r.site_id}, ${r.worker_id}, '${r.attendance_date.substring(0, 10)}', '${r.status}', '${r.in_time || ''}', '${r.out_time || ''}', '${safeRemarks}')">✏️ Edit</button>
               </td>
             </tr>
           `;
@@ -2005,46 +2099,144 @@
       }
     }
 
-    document.getElementById('loadAttSheetBtn').addEventListener('click', loadAttendanceSheet);
-    document.getElementById('attSiteSelect').addEventListener('change', loadAttendanceSheet);
+    document.getElementById('loadAttSheetBtn').addEventListener('click', () => loadAttendanceSheet(false));
+    document.getElementById('attSiteSelect').addEventListener('change', () => loadAttendanceSheet(false));
+    document.getElementById('attYearSelect').addEventListener('change', () => {
+      syncMonthToDateRange();
+      loadAttendanceSheet(false);
+    });
+    document.getElementById('attMonthSelect').addEventListener('change', () => {
+      syncMonthToDateRange();
+      loadAttendanceSheet(false);
+    });
+    document.getElementById('attStartDate').addEventListener('change', () => loadAttendanceSheet(false));
+    document.getElementById('attEndDate').addEventListener('change', () => loadAttendanceSheet(false));
 
-    // Auto-Generate Monthly Schedule Button
+    // Create / Generate Attendance Sheet for Selected Site & Date Range
     document.getElementById('btnAutoGenerateMonth').addEventListener('click', async () => {
       const siteId = document.getElementById('attSiteSelect').value;
-      const year = document.getElementById('attYearSelect').value;
-      const month = document.getElementById('attMonthSelect').value;
+      const startDate = document.getElementById('attStartDate').value;
+      const endDate = document.getElementById('attEndDate').value;
 
       if (!siteId) {
         alert('Please select a site first.');
         return;
       }
+      if (!startDate || !endDate) {
+        alert('Please select both From Date and To Date.');
+        return;
+      }
+      if (startDate > endDate) {
+        alert('From Date cannot be after To Date.');
+        return;
+      }
 
-      const siteObj = sites.find(s => s.id == siteId);
+      const siteObj = sites.find(s => String(s.id) === String(siteId));
       const siteName = siteObj ? siteObj.name : 'this site';
 
-      if (!confirm(`Auto-generate standard monthly schedule for all workers at ${siteName} for ${month}/${year}?\n\nThis will populate standard working days without overwriting any existing attendance or phone approvals.`)) {
+      if (!confirm(`Create attendance sheet for ${siteName} from ${startDate} to ${endDate}?\n\nThis populates scheduled working days for all workers at this site without overwriting existing attendance or PIC phone approvals. You can send it to Accounts right after!`)) {
         return;
       }
 
       try {
-        const res = await fetch('/api/operations/attendance/generate-month', {
+        const res = await fetch('/api/operations/attendance/generate', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ site_id: siteId, year, month })
+          body: JSON.stringify({ site_id: siteId, start_date: startDate, end_date: endDate })
         });
         const data = await res.json();
         if (!res.ok) {
-          alert(data.error || 'Failed to generate schedule.');
+          alert(data.error || 'Failed to create attendance sheet.');
           return;
         }
-        showToast(`✅ ${data.message}`);
-        await loadAttendanceSheet();
-        await calculatePayroll();
+        showToast(`✅ ${data.message} Ready to send to Accounts!`);
+        await loadAttendanceSheet(true);
         await loadSummary();
       } catch (err) {
-        alert('Network error generating monthly schedule.');
+        alert('Network error creating attendance sheet.');
       }
     });
+
+    // Advance Request Modal Logic (RM)
+    function openAdvanceRequestModal() {
+      const selectedSiteId = document.getElementById('attSiteSelect').value || (sites[0]?.id || '');
+      document.getElementById('advanceForm').reset();
+      document.getElementById('modalAdvSite').value = selectedSiteId;
+      populateAdvanceWorkerDropdown(selectedSiteId);
+      const todayStr = new Date().toISOString().substring(0, 10);
+      const startVal = document.getElementById('attStartDate').value;
+      const endVal = document.getElementById('attEndDate').value;
+      // Default date to today if inside selected range, otherwise start of range
+      if (startVal && endVal && (todayStr < startVal || todayStr > endVal)) {
+        document.getElementById('modalAdvDate').value = endVal;
+      } else {
+        document.getElementById('modalAdvDate').value = todayStr;
+      }
+      openModal('advanceModal');
+    }
+
+    document.getElementById('openAddAdvanceBtn').addEventListener('click', openAdvanceRequestModal);
+    document.getElementById('openAddAdvanceInlineBtn').addEventListener('click', openAdvanceRequestModal);
+    document.getElementById('modalAdvSite').addEventListener('change', (e) => {
+      populateAdvanceWorkerDropdown(e.target.value);
+    });
+
+    document.getElementById('advanceForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const siteId = parseInt(document.getElementById('modalAdvSite').value, 10);
+      const workerId = parseInt(document.getElementById('modalAdvWorker').value, 10);
+      const requestDate = document.getElementById('modalAdvDate').value;
+      const amount = parseFloat(document.getElementById('modalAdvAmount').value);
+      const remarks = document.getElementById('modalAdvRemarks').value.trim();
+
+      if (!siteId || !workerId || !Number.isFinite(amount) || amount <= 0) {
+        alert('Please select a site, worker, and valid advance amount (RM).');
+        return;
+      }
+
+      const btn = document.getElementById('btnSubmitAdvance');
+      btn.disabled = true;
+      btn.textContent = 'Saving...';
+
+      try {
+        const res = await fetch('/api/operations/advances', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ site_id: siteId, worker_id: workerId, request_date: requestDate, amount, remarks })
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          alert(data.error || 'Failed to save advance request.');
+          return;
+        }
+        closeModal('advanceModal');
+        showToast(`💵 ${data.message}`);
+        await loadAttendanceSheet(false);
+        await loadSummary();
+      } catch (err) {
+        alert('Network error saving advance request.');
+      } finally {
+        btn.disabled = false;
+        btn.textContent = '💾 Save Advance (RM)';
+      }
+    });
+
+    window.deleteAdvanceRequest = async function(id, workerName, amount) {
+      if (!confirm(`Remove advance request of RM ${Number(amount).toFixed(2)} for ${workerName}?`)) return;
+      try {
+        const res = await fetch(`/api/operations/advances/${id}`, { method: 'DELETE' });
+        const data = await res.json();
+        if (!res.ok) {
+          alert(data.error || 'Failed to delete advance request.');
+          return;
+        }
+        showToast(`🗑️ ${data.message}`);
+        await loadAttendanceSheet(false);
+        await loadSummary();
+      } catch (err) {
+        alert('Network error removing advance request.');
+      }
+    };
 
     document.getElementById('openUpdateAttBtn').addEventListener('click', () => {
       document.getElementById('attendanceForm').reset();
@@ -2090,9 +2282,8 @@
           return;
         }
         closeModal('attendanceModal');
-        showToast('✅ Attendance updated & monthly sheet regenerated!');
-        await loadAttendanceSheet();
-        await calculatePayroll();
+        showToast('✅ Attendance updated!');
+        await loadAttendanceSheet(false);
         await loadSummary();
       } catch (err) {
         alert('Network error saving attendance.');
@@ -2100,223 +2291,200 @@
     });
 
     // ==========================================
-    // MODULE 4: SALARY ENGINE & ACCOUNTS REPORT
+    // PRINT / SAVE PDF ATTENDANCE SHEET (A4 LANDSCAPE)
     // ==========================================
-    async function calculatePayroll() {
-      const siteId = document.getElementById('payrollSiteSelect').value;
-      const year = document.getElementById('payrollYearSelect').value;
-      const month = document.getElementById('payrollMonthSelect').value;
-
-      if (!siteId) return;
-
-      try {
-        const res = await fetch(`/api/operations/payroll?site_id=${siteId}&year=${year}&month=${month}`);
-        currentPayroll = await res.json();
-
-        const tbody = document.getElementById('payrollTableBody');
-        const tfoot = document.getElementById('payrollTableFoot');
-
-        if (!currentPayroll.workers_payroll || !currentPayroll.workers_payroll.length) {
-          tbody.innerHTML = '<tr><td colspan="11" style="text-align:center; padding:20px; color:#64748b;">No workers assigned to this site.</td></tr>';
-          tfoot.innerHTML = '';
-          return;
-        }
-
-        tbody.innerHTML = currentPayroll.workers_payroll.map(p => {
-          const isMonthly = p.salary_type === 'monthly';
-          const att = p.attendance_summary;
-          const ded = p.deductions;
-          const daysFormula = p.days_worked?.formula || `${p.days_worked?.total_worked || 0} Days Worked`;
-
-          return `
-            <tr>
-              <td>
-                <strong>${p.worker_name}</strong><br/>
-                <code>${p.employee_code || '—'}</code>
-              </td>
-              <td>
-                <span class="badge ${p.worker_type === 'Cleaner' ? 'badge-monthly' : 'badge-daily'}">${p.worker_type}</span><br/>
-                <span style="font-size:0.75rem; color:#64748b;">${isMonthly ? 'Monthly Salary' : 'Daily Salary'}</span>
-              </td>
-              <td><strong>RM ${p.base_salary.toFixed(2)}</strong></td>
-              <td style="background:#fffbeb; font-size:0.83rem;">
-                <strong style="color:#0f172a;">${daysFormula}</strong>
-              </td>
-              <td>
-                <strong>${p.auto_counted_working_days} days</strong><br/>
-                <span style="font-size:0.75rem; color:#64748b;">(${p.pattern})</span>
-              </td>
-              <td>${p.net_working_hours}h <span style="font-size:0.72rem; color:#d97706;">(-${p.break_time_minutes}m break)</span></td>
-              <td>
-                RM ${p.per_day_salary.toFixed(2)}/d<br/>
-                <span style="font-size:0.75rem; color:#64748b;">RM ${p.per_hour_salary.toFixed(2)}/h</span>
-              </td>
-              <td style="font-size:0.8rem;">
-                🟢 ${att.present_days}d | 🔴 ${att.absent_days}d | 🟡 ${att.half_days}d<br/>
-                Late: <strong>${att.total_late_hours}h</strong><br/>
-                OT Total: <strong>${att.total_ot_hours}h</strong>
-              </td>
-              <td style="color:#dc2626; font-size:0.82rem;">
-                ${ded.absent > 0 ? `Absent: -RM ${ded.absent.toFixed(2)}<br/>` : ''}
-                ${ded.half_day > 0 ? `Half: -RM ${ded.half_day.toFixed(2)}<br/>` : ''}
-                ${ded.late > 0 ? `Late: -RM ${ded.late.toFixed(2)}<br/>` : ''}
-                <strong>Total: -RM ${ded.total.toFixed(2)}</strong>
-              </td>
-              <td style="color:#7c3aed; font-size:0.82rem;">
-                <strong style="font-size:0.95rem;">+RM ${p.ot_pay.toFixed(2)}</strong><br/>
-                ${p.ot_breakdown?.normal_hours > 0 ? `<span style="color:#475569;">Mon–Sat (1.5x): ${p.ot_breakdown.normal_hours}h = +RM ${p.ot_breakdown.normal_pay.toFixed(2)}</span><br/>` : ''}
-                ${p.ot_breakdown?.rest_ph_hours > 0 ? `<span style="color:#b45309; font-weight:700;">Sun/PH (2.0x): ${p.ot_breakdown.rest_ph_hours}h = +RM ${p.ot_breakdown.rest_ph_pay.toFixed(2)}</span>` : ''}
-                ${(!p.ot_breakdown?.normal_hours && !p.ot_breakdown?.rest_ph_hours) ? '<span style="color:#94a3b8;">No OT</span>' : ''}
-              </td>
-              <td style="background:#f1f5f9; font-size:1.05rem; font-weight:800; color:#1e3a8a;">
-                RM ${p.net_salary.toFixed(2)}
-              </td>
-            </tr>
-          `;
-        }).join('');
-
-        tfoot.innerHTML = `
-          <tr>
-            <td colspan="2">SITE TOTALS</td>
-            <td>RM ${currentPayroll.totals.total_gross.toFixed(2)}</td>
-            <td colspan="5"></td>
-            <td style="color:#dc2626;">-RM ${currentPayroll.totals.total_deductions.toFixed(2)}</td>
-            <td style="color:#7c3aed;">+RM ${currentPayroll.totals.total_ot_pay.toFixed(2)}</td>
-            <td style="background:#e0f2fe; color:#0369a1; font-size:1.15rem;">RM ${currentPayroll.totals.total_net.toFixed(2)}</td>
-          </tr>
-        `;
-
-        document.getElementById('kpiPayroll').textContent = `RM ${currentPayroll.totals.total_net.toFixed(2)}`;
-        document.getElementById('kpiPayrollSub').textContent = `${currentPayroll.site.name} (${currentPayroll.workers_payroll.length} workers)`;
-
-      } catch (err) {
-        console.error('Failed to calculate payroll', err);
-      }
-    }
-
-    document.getElementById('calculatePayrollBtn').addEventListener('click', calculatePayroll);
-    document.getElementById('payrollSiteSelect').addEventListener('change', calculatePayroll);
-
-    // ==========================================
-    // EXPORT PDF / PRINT (DEDICATED 1-PAGE STATEMENT)
-    // ==========================================
-    document.getElementById('printPayrollBtn').addEventListener('click', () => {
-      if (!currentPayroll || !currentPayroll.workers_payroll || !currentPayroll.workers_payroll.length) {
-        alert('Please select a site and click "Calculate Salary" first.');
+    document.getElementById('printAttendanceBtn').addEventListener('click', () => {
+      if (!currentAttSheet || !currentAttSheet.site) {
+        alert('Please select a site and load or create the attendance sheet first.');
         return;
       }
 
-      const mNames = ['', 'January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
-      const mStr = `${mNames[currentPayroll.month]} ${currentPayroll.year}`;
+      const totals = currentAttSheet.totals || {};
+      const summaries = currentAttSheet.workers_summary || [];
       const nowStr = new Date().toLocaleString('en-MY', { timeZone: 'Asia/Kuala_Lumpur' });
 
+      document.getElementById('printRecipientsText').textContent = emailRecipients.join(', ') || 'acctcm06@gmail.com';
       document.getElementById('printTimestamp').textContent = nowStr;
 
-      // Meta Strip
       document.getElementById('printMetaStrip').innerHTML = `
-        <div><strong>Site Name:</strong> ${currentPayroll.site.name}</div>
-        <div><strong>Period:</strong> ${mStr}</div>
-        <div><strong>Work Pattern:</strong> ${currentPayroll.site.working_days_pattern} (${currentPayroll.site.working_time_start} - ${currentPayroll.site.working_time_end})</div>
-        <div><strong>Unpaid Break:</strong> ${currentPayroll.site.break_time_minutes} minutes</div>
+        <div><strong>Site Name:</strong> ${currentAttSheet.site.name}</div>
+        <div><strong>Date Range:</strong> ${currentAttSheet.start_date} to ${currentAttSheet.end_date} (${currentAttSheet.total_days} days)</div>
+        <div><strong>Work Pattern:</strong> ${currentAttSheet.site.working_days_pattern} (${currentAttSheet.site.working_time_start} - ${currentAttSheet.site.working_time_end})</div>
+        <div><strong>Public Holidays:</strong> ${currentAttSheet.public_holidays.length} PH day(s)</div>
       `;
 
-      // Summary Strip
       document.getElementById('printSummaryStrip').innerHTML = `
         <div class="print-sum-box">
           <div class="print-sum-lbl">Total Workers</div>
-          <div class="print-sum-val">${currentPayroll.workers_payroll.length}</div>
+          <div class="print-sum-val">${summaries.length}</div>
         </div>
         <div class="print-sum-box">
-          <div class="print-sum-lbl">Base Salary Total</div>
-          <div class="print-sum-val">RM ${currentPayroll.totals.total_gross.toFixed(2)}</div>
+          <div class="print-sum-lbl">Total Days Attended</div>
+          <div class="print-sum-val" style="color:#16a34a;">${totals.total_attended_days || 0}</div>
         </div>
         <div class="print-sum-box">
-          <div class="print-sum-lbl">Total Deductions</div>
-          <div class="print-sum-val" style="color:#dc2626;">-RM ${currentPayroll.totals.total_deductions.toFixed(2)}</div>
+          <div class="print-sum-lbl">Absent / Half Days</div>
+          <div class="print-sum-val" style="color:#dc2626;">${totals.total_absent_days || 0} / ${totals.total_half_days || 0}</div>
         </div>
         <div class="print-sum-box">
-          <div class="print-sum-lbl">Total Overtime Pay</div>
-          <div class="print-sum-val" style="color:#7c3aed;">+RM ${currentPayroll.totals.total_ot_pay.toFixed(2)}</div>
+          <div class="print-sum-lbl">Total OT / Late Hours</div>
+          <div class="print-sum-val" style="color:#7c3aed;">${totals.total_ot_hours || 0}h / ${totals.total_late_hours || 0}h</div>
         </div>
-        <div class="print-sum-box" style="background:#e0f2fe; border-color:#0284c7;">
-          <div class="print-sum-lbl" style="color:#0369a1;">Final Net Payable</div>
-          <div class="print-sum-val" style="color:#0369a1;">RM ${currentPayroll.totals.total_net.toFixed(2)}</div>
+        <div class="print-sum-box" style="background:#fef3c7; border-color:#d97706;">
+          <div class="print-sum-lbl" style="color:#92400e;">Total Advance Requested</div>
+          <div class="print-sum-val" style="color:#92400e;">RM ${Number(totals.total_advance_rm || 0).toFixed(2)}</div>
         </div>
       `;
 
-      // Table Body
-      document.getElementById('printTableBody').innerHTML = currentPayroll.workers_payroll.map((p, idx) => `
-        <tr>
-          <td><strong>${idx + 1}. ${p.worker_name}</strong> (${p.employee_code || '—'})</td>
-          <td>${p.worker_type} [${p.salary_type.toUpperCase()}]</td>
-          <td>RM ${p.base_salary.toFixed(2)}</td>
-          <td style="font-weight:700;">${p.days_worked?.formula || 'N/A'}</td>
-          <td>RM ${p.per_day_salary.toFixed(2)}/d | RM ${p.per_hour_salary.toFixed(2)}/h</td>
-          <td>${p.attendance_summary.present_days} Pres | ${p.attendance_summary.absent_days} Abs | Late: ${p.attendance_summary.total_late_hours}h</td>
-          <td style="color:#dc2626;">-RM ${p.deductions.total.toFixed(2)}</td>
-          <td>+RM ${p.ot_pay.toFixed(2)}</td>
-          <td style="font-weight:800; font-size:9.5pt;">RM ${p.net_salary.toFixed(2)}</td>
-        </tr>
-      `).join('');
+      document.getElementById('printTableBody').innerHTML = summaries.map((w, idx) => {
+        const advNote = (w.advance_items && w.advance_items.length)
+          ? w.advance_items.map(a => `${a.request_date}: RM ${Number(a.amount).toFixed(2)}${a.remarks ? ` (${a.remarks})` : ''}`).join('; ')
+          : '—';
+        return `
+          <tr>
+            <td><strong>${idx + 1}. ${w.worker_name}</strong> (${w.employee_code || '—'})</td>
+            <td>${w.worker_type}</td>
+            <td style="font-weight:700;">${w.days_formula || (w.times_attended + ' Days')}</td>
+            <td>${w.present_count} Pres | ${w.absent_count} Abs | ${w.half_day_count} Half | ${w.leave_count} Leave</td>
+            <td>${w.total_late_hours}h</td>
+            <td>${w.total_ot_hours}h</td>
+            <td style="font-weight:800; color:${w.advance_total_rm > 0 ? '#92400e' : '#64748b'};">RM ${Number(w.advance_total_rm || 0).toFixed(2)}</td>
+            <td style="font-size:7.5pt;">${advNote}</td>
+          </tr>
+        `;
+      }).join('');
 
-      // Table Foot
       document.getElementById('printTableFoot').innerHTML = `
         <tr>
-          <td colspan="2">TOTALS (${currentPayroll.workers_payroll.length} Workers)</td>
-          <td>RM ${currentPayroll.totals.total_gross.toFixed(2)}</td>
-          <td></td>
-          <td></td>
-          <td></td>
-          <td style="color:#dc2626;">-RM ${currentPayroll.totals.total_deductions.toFixed(2)}</td>
-          <td style="color:#7c3aed;">+RM ${currentPayroll.totals.total_ot_pay.toFixed(2)}</td>
-          <td style="font-size:10.5pt; font-weight:800;">RM ${currentPayroll.totals.total_net.toFixed(2)}</td>
+          <td colspan="2">TOTALS (${summaries.length} Workers)</td>
+          <td>${totals.total_attended_days || 0} Days Attended</td>
+          <td>${totals.total_absent_days || 0} Abs | ${totals.total_half_days || 0} Half | ${totals.total_leave_days || 0} Leave</td>
+          <td>${totals.total_late_hours || 0}h</td>
+          <td>${totals.total_ot_hours || 0}h</td>
+          <td style="font-size:10pt; font-weight:800; color:#92400e;">RM ${Number(totals.total_advance_rm || 0).toFixed(2)}</td>
+          <td>${totals.total_advance_count || 0} advance request(s)</td>
         </tr>
       `;
 
-      // Trigger print
       window.print();
     });
 
     // ==========================================
-    // EMAIL TO ACCOUNTS (acctcm06@gmail.com)
+    // MULTI-RECIPIENT EMAIL DISPATCH (DEFAULT: acctcm06@gmail.com + OTHER EMAILS)
     // ==========================================
     let lastGeneratedEmailText = '';
-    let lastGmailUrl = '';
 
-    document.getElementById('openEmailAccountsBtn').addEventListener('click', () => {
-      if (!currentPayroll || !currentPayroll.workers_payroll || !currentPayroll.workers_payroll.length) {
-        alert('Please select a site and click "Calculate Salary" first.');
-        return;
+    function renderEmailChips() {
+      const box = document.getElementById('emailRecipientsChips');
+      if (!box) return;
+      if (!emailRecipients.length) {
+        box.innerHTML = '<span style="font-size:0.8rem; color:#dc2626;">No recipients — click "+ Add Email" or restore acctcm06@gmail.com</span> <button type="button" class="btn-secondary btn-sm" onclick="restoreDefaultAccountsEmail()">+ Restore acctcm06@gmail.com</button>';
+      } else {
+        box.innerHTML = emailRecipients.map((em, idx) => `
+          <span style="display:inline-flex; align-items:center; gap:6px; background:${em.toLowerCase() === 'acctcm06@gmail.com' ? '#dbeafe' : '#e0f2fe'}; color:#1e3a8a; border:1px solid #93c5fd; border-radius:999px; padding:4px 10px; font-size:0.82rem; font-weight:700;">
+            ${em.toLowerCase() === 'acctcm06@gmail.com' ? '🏢 ' : '✉️ '}${em}
+            <button type="button" onclick="removeEmailRecipient(${idx})" style="background:none; border:none; color:#1e3a8a; font-weight:900; cursor:pointer; padding:0 2px; font-size:0.95rem; line-height:1;" title="Remove">&times;</button>
+          </span>
+        `).join('');
       }
-      const siteName = currentPayroll.site.name;
-      const mNames = ['', 'January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
-      const mStr = `${mNames[currentPayroll.month]} ${currentPayroll.year}`;
+      refreshEmailPreviewText();
+    }
 
-      document.getElementById('emailRecipient').value = 'acctcm06@gmail.com';
-      document.getElementById('emailSubject').value = `Payroll Statement: ${siteName} — ${mStr} [Total Net: RM ${currentPayroll.totals.total_net.toFixed(2)}]`;
+    window.restoreDefaultAccountsEmail = function() {
+      if (!emailRecipients.some(e => e.toLowerCase() === 'acctcm06@gmail.com')) {
+        emailRecipients.unshift('acctcm06@gmail.com');
+      }
+      renderEmailChips();
+    };
 
-      let summaryTxt = `ACCOUNTS & PAYROLL STATEMENT — ${siteName.toUpperCase()}\n`;
-      summaryTxt += `Period: ${mStr}\n`;
-      summaryTxt += `Recipient: acctcm06@gmail.com\n`;
-      summaryTxt += `Total Workers: ${currentPayroll.workers_payroll.length}\n`;
-      summaryTxt += `Base Total: RM ${currentPayroll.totals.total_gross.toFixed(2)}\n`;
-      summaryTxt += `Total Deductions: -RM ${currentPayroll.totals.total_deductions.toFixed(2)}\n`;
-      summaryTxt += `Total Overtime Pay: +RM ${currentPayroll.totals.total_ot_pay.toFixed(2)}\n`;
-      summaryTxt += `>>> FINAL NET PAYABLE: RM ${currentPayroll.totals.total_net.toFixed(2)} <<<\n\n`;
-      summaryTxt += `WORKERS DAYS WORKED BREAKDOWN:\n`;
-      currentPayroll.workers_payroll.forEach((p, i) => {
-        summaryTxt += `${i + 1}. ${p.worker_name} (${p.employee_code || '—'}): ${p.days_worked?.formula || 'N/A'} -> Net: RM ${p.net_salary.toFixed(2)}\n`;
+    window.removeEmailRecipient = function(index) {
+      emailRecipients.splice(index, 1);
+      renderEmailChips();
+    };
+
+    function addEmailFromInput() {
+      const input = document.getElementById('extraEmailInput');
+      const raw = (input.value || '').trim();
+      if (!raw) return;
+
+      const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+      const parts = raw.split(/[,;\s]+/).map(s => s.trim()).filter(Boolean);
+      const invalid = [];
+
+      parts.forEach(em => {
+        if (!emailRegex.test(em)) {
+          invalid.push(em);
+          return;
+        }
+        if (!emailRecipients.some(x => x.toLowerCase() === em.toLowerCase())) {
+          emailRecipients.push(em);
+        }
       });
+
+      if (invalid.length) {
+        alert(`Invalid email address: ${invalid.join(', ')}`);
+      }
+      input.value = '';
+      renderEmailChips();
+    }
+
+    document.getElementById('btnAddExtraEmail').addEventListener('click', addEmailFromInput);
+    document.getElementById('extraEmailInput').addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        addEmailFromInput();
+      }
+    });
+
+    function refreshEmailPreviewText() {
+      if (!currentAttSheet || !currentAttSheet.site) return;
+      const site = currentAttSheet.site;
+      const totals = currentAttSheet.totals || {};
+      const summaries = currentAttSheet.workers_summary || [];
+      const advances = currentAttSheet.advances || [];
+
+      let summaryTxt = `SITE ATTENDANCE SHEET & ADVANCE REQUESTS — ${site.name.toUpperCase()}\n`;
+      summaryTxt += `Period: ${currentAttSheet.start_date} to ${currentAttSheet.end_date} (${currentAttSheet.total_days} calendar days)\n`;
+      summaryTxt += `Work Pattern: ${site.working_days_pattern} (${site.working_time_start} - ${site.working_time_end})\n`;
+      summaryTxt += `Recipients: ${emailRecipients.join(', ') || 'acctcm06@gmail.com'}\n`;
+      summaryTxt += `Total Workers: ${summaries.length} | Total Days Attended: ${totals.total_attended_days || 0} | Total OT: ${totals.total_ot_hours || 0}h\n`;
+      summaryTxt += `>>> TOTAL ADVANCE REQUESTED: RM ${Number(totals.total_advance_rm || 0).toFixed(2)} (${totals.total_advance_count || 0} request(s)) <<<\n\n`;
+      summaryTxt += `WORKERS ATTENDANCE & ADVANCE BREAKDOWN:\n`;
+
+      summaries.forEach((w, i) => {
+        summaryTxt += `${i + 1}. ${w.worker_name} (${w.employee_code || '—'}) [${w.worker_type}]: ${w.days_formula} | Abs: ${w.absent_count}d | Late: ${w.total_late_hours}h | OT: ${w.total_ot_hours}h | Advance: RM ${Number(w.advance_total_rm || 0).toFixed(2)}\n`;
+      });
+
+      if (advances.length > 0) {
+        summaryTxt += `\nITEMIZED ADVANCE REQUESTS:\n`;
+        advances.forEach((a, i) => {
+          summaryTxt += `- ${a.request_date} | ${a.worker_name}: RM ${Number(a.amount).toFixed(2)}${a.remarks ? ` (${a.remarks})` : ''}\n`;
+        });
+      }
 
       lastGeneratedEmailText = summaryTxt;
       document.getElementById('emailPreviewBox').textContent = summaryTxt;
+    }
+
+    document.getElementById('openEmailAccountsBtn').addEventListener('click', () => {
+      if (!currentAttSheet || !currentAttSheet.site) {
+        alert('Please select a site and load or create the attendance sheet first.');
+        return;
+      }
+      if (!emailRecipients.length) {
+        emailRecipients = ['acctcm06@gmail.com'];
+      }
+      const siteName = currentAttSheet.site.name;
+      const totalAdv = Number(currentAttSheet.totals?.total_advance_rm || 0);
+      document.getElementById('emailSubject').value = `Attendance Sheet & Advances: ${siteName} (${currentAttSheet.start_date} to ${currentAttSheet.end_date})${totalAdv > 0 ? ` [Advances: RM ${totalAdv.toFixed(2)}]` : ''}`;
+      renderEmailChips();
       openModal('emailModal');
     });
 
     window.copyEmailContent = function() {
       if (!lastGeneratedEmailText) return;
       navigator.clipboard.writeText(lastGeneratedEmailText).then(() => {
-        showToast('📋 Copied full payroll report text to clipboard!');
+        showToast('📋 Copied attendance sheet & advances text to clipboard!');
       }).catch(() => {
         alert('Please manually select and copy the text box.');
       });
@@ -2324,10 +2492,18 @@
 
     document.getElementById('emailForm').addEventListener('submit', async (e) => {
       e.preventDefault();
-      const siteId = document.getElementById('payrollSiteSelect').value;
-      const year = document.getElementById('payrollYearSelect').value;
-      const month = document.getElementById('payrollMonthSelect').value;
-      const recipient = document.getElementById('emailRecipient').value.trim() || 'acctcm06@gmail.com';
+      // If user typed an extra email and pressed Submit directly, include it automatically
+      if (document.getElementById('extraEmailInput').value.trim()) {
+        addEmailFromInput();
+      }
+      if (!emailRecipients.length) {
+        alert('Please add at least one recipient email (e.g. acctcm06@gmail.com).');
+        return;
+      }
+
+      const siteId = document.getElementById('attSiteSelect').value;
+      const startDate = document.getElementById('attStartDate').value;
+      const endDate = document.getElementById('attEndDate').value;
       const notes = document.getElementById('emailNotes').value.trim();
 
       const btn = document.getElementById('btnSubmitEmail');
@@ -2335,35 +2511,34 @@
       btn.textContent = 'Preparing Dispatch...';
 
       try {
-        const res = await fetch('/api/operations/payroll/send-email', {
+        const res = await fetch('/api/operations/attendance/send-email', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             site_id: siteId,
-            year,
-            month,
-            recipient_email: recipient,
+            start_date: startDate,
+            end_date: endDate,
+            recipients: emailRecipients,
             notes
           })
         });
         const data = await res.json();
         if (!res.ok) {
-          alert(data.error || 'Failed to dispatch email.');
+          alert(data.error || 'Failed to prepare attendance email.');
           return;
         }
 
-        // Open Gmail Web Compose directly with pre-filled report
         if (data.gmail_url) {
           window.open(data.gmail_url, '_blank');
         }
 
         closeModal('emailModal');
-        showToast(`✅ Report recorded! Opened Gmail compose for ${data.target_email || recipient}`);
+        showToast(`✅ Attendance sheet ready! Opened Gmail compose for ${data.target_email}`);
       } catch (err) {
         alert('Network error dispatching email.');
       } finally {
         btn.disabled = false;
-        btn.textContent = '🚀 Send & Open in Gmail (acctcm06@gmail.com)';
+        btn.textContent = '🚀 Send & Open in Gmail';
       }
     });
 
@@ -2450,6 +2625,9 @@
         document.getElementById('kpiPresent').textContent = s.today_present || 0;
         document.getElementById('kpiAbsent').textContent = s.today_absent || 0;
         document.getElementById('kpiPending').textContent = s.pending_count || 0;
+        document.getElementById('kpiAdvances').textContent = `RM ${Number(s.month_advance_total || 0).toFixed(2)}`;
+        const advCount = s.month_advance_count || 0;
+        document.getElementById('kpiAdvancesSub').textContent = `${advCount} advance request${advCount === 1 ? '' : 's'} this month`;
       } catch (err) {
         console.error('Failed to load summary', err);
       }
@@ -2459,8 +2637,7 @@
       await loadSummary();
       await loadSites();
       await loadWorkers();
-      await loadAttendanceSheet();
-      await calculatePayroll();
+      await loadAttendanceSheet(false);
       showToast('🔄 Dashboard refreshed with latest live data.');
     });
 
@@ -2531,8 +2708,7 @@
         }
         showToast(`🗑️ ${data.message || 'Public holiday removed.'}`);
         await loadPublicHolidays();
-        loadAttendanceSheet();
-        calculatePayroll();
+        loadAttendanceSheet(false);
       } catch (err) {
         alert('Network error deleting holiday.');
       }
@@ -2566,8 +2742,7 @@
         const addedYear = dateVal.split('-')[0];
         document.getElementById('holidayYearFilter').value = addedYear;
         await loadPublicHolidays(addedYear);
-        loadAttendanceSheet();
-        calculatePayroll();
+        loadAttendanceSheet(false);
       } catch (err) {
         alert('Network error saving holiday.');
       } finally {
@@ -2593,15 +2768,13 @@
       populateHolidayYearFilter();
       const now = new Date();
       document.getElementById('attMonthSelect').value = String(now.getMonth() + 1);
-      document.getElementById('payrollMonthSelect').value = String(now.getMonth() + 1);
       document.getElementById('attYearSelect').value = String(now.getFullYear());
-      document.getElementById('payrollYearSelect').value = String(now.getFullYear());
+      syncMonthToDateRange();
 
       await loadSummary();
       await loadSites();
       await loadWorkers();
-      await loadAttendanceSheet();
-      await calculatePayroll();
+      await loadAttendanceSheet(false);
 
       // Auto-refresh live feed every 15 seconds
       setInterval(() => {

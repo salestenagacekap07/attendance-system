@@ -137,7 +137,7 @@ async function migrate() {
       }
     }
 
-    // 5. Create payroll_reports table
+    // 5. Create payroll_reports table (retained for historical audit records)
     await client.query(`
       CREATE TABLE IF NOT EXISTS payroll_reports (
         id SERIAL PRIMARY KEY,
@@ -149,6 +149,35 @@ async function migrate() {
         sent_at TIMESTAMPTZ,
         created_at TIMESTAMPTZ DEFAULT now()
       );
+    `);
+
+    // 6. Create worker_advances table (cleaner advance RM requests included in attendance sheet)
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS worker_advances (
+        id SERIAL PRIMARY KEY,
+        site_id INTEGER NOT NULL REFERENCES sites(id) ON DELETE CASCADE,
+        worker_id INTEGER NOT NULL REFERENCES cleaners(id) ON DELETE CASCADE,
+        request_date DATE NOT NULL DEFAULT CURRENT_DATE,
+        amount NUMERIC(10, 2) NOT NULL CHECK (amount >= 0),
+        remarks TEXT DEFAULT '',
+        created_at TIMESTAMPTZ DEFAULT now()
+      );
+      CREATE INDEX IF NOT EXISTS idx_worker_advances_site_date ON worker_advances(site_id, request_date);
+      CREATE INDEX IF NOT EXISTS idx_worker_advances_worker_date ON worker_advances(worker_id, request_date);
+    `);
+
+    // 7. Create attendance_dispatches table (audit log for attendance sheets emailed to Accounts / others)
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS attendance_dispatches (
+        id SERIAL PRIMARY KEY,
+        site_id INTEGER NOT NULL REFERENCES sites(id) ON DELETE CASCADE,
+        start_date DATE NOT NULL,
+        end_date DATE NOT NULL,
+        recipients TEXT NOT NULL,
+        report_data JSONB NOT NULL,
+        sent_at TIMESTAMPTZ DEFAULT now()
+      );
+      CREATE INDEX IF NOT EXISTS idx_att_dispatches_site_dates ON attendance_dispatches(site_id, start_date, end_date);
     `);
 
     // Backfill existing approved checkins into daily_attendance so history is preserved

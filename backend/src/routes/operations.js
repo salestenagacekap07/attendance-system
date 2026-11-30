@@ -1,9 +1,263 @@
 const express = require('express');
 const nodemailer = require('nodemailer');
 const { pool } = require('../db');
-const { calculateWorkerSalary, getDateDetails, parseWorkingDaysPattern } = require('../salaryCalculator');
+const { getDateDetails, parseWorkingDaysPattern } = require('../salaryCalculator');
 
 const router = express.Router();
+
+function isValidYmd(str) {
+  if (!str || typeof str !== 'string') return false;
+  const clean = str.trim().substring(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(clean)) return false;
+  const [y, m, d] = clean.split('-').map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  return dt.getUTCFullYear() === y && (dt.getUTCMonth() + 1) === m && dt.getUTCDate() === d;
+}
+
+function resolveDateRange({ start_date, end_date, year, month }) {
+  if (start_date && end_date) {
+    const s = String(start_date).trim().substring(0, 10);
+    const e = String(end_date).trim().substring(0, 10);
+    if (!isValidYmd(s) || !isValidYmd(e)) {
+      throw new Error('Invalid start_date or end_date. Expected YYYY-MM-DD.');
+    }
+    if (s > e) {
+      throw new Error('start_date cannot be after end_date.');
+    }
+    const sDt = new Date(`${s}T00:00:00Z`);
+    const eDt = new Date(`${e}T00:00:00Z`);
+    const totalDays = Math.floor((eDt - sDt) / (24 * 60 * 60 * 1000)) + 1;
+    if (totalDays > 366) {
+      throw new Error('Date range cannot exceed 366 days.');
+    }
+    return {
+      startDate: s,
+      endDate: e,
+      totalDays,
+      year: sDt.getUTCFullYear(),
+      month: sDt.getUTCMonth() + 1,
+      isCustomRange: true,
+      periodLabel: s === e ? s : `${s} to ${e}`
+    };
+  }
+
+  const now = new Date();
+  const currentYear = year ? parseInt(year, 10) : now.getFullYear();
+  const currentMonth = month ? parseInt(month, 10) : (now.getMonth() + 1);
+  const lastDayNum = new Date(currentYear, currentMonth, 0).getDate();
+  const startDate = `${currentYear}-${String(currentMonth).padStart(2, '0')}-01`;
+  const endDate = `${currentYear}-${String(currentMonth).padStart(2, '0')}-${String(lastDayNum).padStart(2, '0')}`;
+  const mNames = ['', 'January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+
+  return {
+    startDate,
+    endDate,
+    totalDays: lastDayNum,
+    year: currentYear,
+    month: currentMonth,
+    isCustomRange: false,
+    periodLabel: `${mNames[currentMonth] || currentMonth} ${currentYear} (${startDate} to ${endDate})`
+  };
+}
+
+function parseEmailRecipients(rawRecipients) {
+  let list = [];
+  if (Array.isArray(rawRecipients)) {
+    list = rawRecipients;
+  } else if (typeof rawRecipients === 'string') {
+    list = rawRecipients.split(/[,;\n]+/);
+  }
+  const seen = new Set();
+  const valid = [];
+  const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+  for (const item of list) {
+    const cleaned = String(item || '').trim();
+    if (!cleaned) continue;
+    const key = cleaned.toLowerCase();
+    if (emailRegex.test(cleaned) && !seen.has(key)) {
+      seen.add(key);
+      valid.push(cleaned);
+    }
+  }
+  if (valid.length === 0) {
+    valid.push('acctcm06@gmail.com');
+  }
+  return valid;
+}
+
+async function buildAttendanceSheetData(siteId, range) {
+  const { startDate, endDate, totalDays, year, month, isCustomRange, periodLabel } = range;
+
+  const siteRes = await pool.query('SELECT * FROM sites WHERE id = $1', [Number(siteId)]);
+  if (siteRes.rows.length === 0) return null;
+  const site = siteRes.rows[0];
+
+  const workersRes = await pool.query(
+    'SELECT id, name, employee_code, worker_type, salary_type, base_salary, phone FROM cleaners WHERE site_id = $1 ORDER BY name ASC',
+    [Number(siteId)]
+  );
+  const workers = workersRes.rows;
+
+  const [attRes, phRes, advRes] = await Promise.all([
+    pool.query(
+      `SELECT id, worker_id, site_id, attendance_date::text AS attendance_date,
+              status, in_time, out_time, ot_hours, late_hours, remarks, source, updated_at
+       FROM daily_attendance
+       WHERE site_id = $1 AND attendance_date >= $2 AND attendance_date <= $3
+       ORDER BY attendance_date ASC, worker_id ASC`,
+      [Number(siteId), startDate, endDate]
+    ),
+    pool.query(
+      `SELECT holiday_date::text AS holiday_date, name
+       FROM public_holidays
+       WHERE holiday_date >= $1 AND holiday_date <= $2
+       ORDER BY holiday_date ASC`,
+      [startDate, endDate]
+    ),
+    pool.query(
+      `SELECT a.id, a.site_id, a.worker_id, a.request_date::text AS request_date,
+              a.amount::float8 AS amount, a.remarks, a.created_at,
+              c.name AS worker_name, c.employee_code, c.worker_type
+       FROM worker_advances a
+       JOIN cleaners c ON c.id = a.worker_id
+       WHERE a.site_id = $1 AND a.request_date >= $2 AND a.request_date <= $3
+       ORDER BY a.request_date ASC, a.id ASC`,
+      [Number(siteId), startDate, endDate]
+    )
+  ]);
+
+  const phSet = new Set(phRes.rows.map(p => p.holiday_date.substring(0, 10)));
+  const advByWorker = {};
+  advRes.rows.forEach(a => {
+    if (!advByWorker[a.worker_id]) advByWorker[a.worker_id] = [];
+    advByWorker[a.worker_id].push({
+      id: a.id,
+      request_date: a.request_date.substring(0, 10),
+      amount: Number(Number(a.amount || 0).toFixed(2)),
+      remarks: a.remarks || ''
+    });
+  });
+
+  const workersSummary = workers.map(w => {
+    const workerRecords = attRes.rows.filter(r => r.worker_id === w.id);
+    let timesAttended = 0;
+    let normalDays = 0;
+    let presentCount = 0;
+    let absentCount = 0;
+    let halfDayCount = 0;
+    let leaveCount = 0;
+    let otCount = 0;
+    let sundayWorkCount = 0;
+    let phWorkCount = 0;
+    let totalOtHours = 0;
+    let totalLateHours = 0;
+
+    workerRecords.forEach(r => {
+      const { dateStr, isSunday } = getDateDetails(r.attendance_date);
+      const isPH = phSet.has(dateStr);
+
+      if (['Present', 'OT', 'Half Day'].includes(r.status)) {
+        const dayWeight = (r.status === 'Half Day' ? 0.5 : 1);
+        timesAttended += dayWeight;
+        if (isPH) phWorkCount += dayWeight;
+        else if (isSunday) sundayWorkCount += dayWeight;
+        else normalDays += dayWeight;
+      }
+
+      if (r.status === 'Present') presentCount++;
+      else if (r.status === 'Absent') absentCount++;
+      else if (r.status === 'Half Day') halfDayCount++;
+      else if (r.status === 'Leave') leaveCount++;
+      else if (r.status === 'OT') otCount++;
+
+      totalOtHours += Number(r.ot_hours) || 0;
+      totalLateHours += Number(r.late_hours) || 0;
+    });
+
+    const parts = [];
+    if (normalDays > 0) parts.push(`${normalDays} Normal`);
+    if (sundayWorkCount > 0) parts.push(`${sundayWorkCount} Sun`);
+    if (phWorkCount > 0) parts.push(`${phWorkCount} PH`);
+    const daysFormula = parts.length > 0
+      ? `${parts.join(' + ')} = ${timesAttended} Days`
+      : '0 Days';
+
+    const advItems = advByWorker[w.id] || [];
+    const advanceTotalRm = Number(
+      advItems.reduce((sum, item) => sum + (Number(item.amount) || 0), 0).toFixed(2)
+    );
+
+    return {
+      worker_id: w.id,
+      worker_name: w.name,
+      employee_code: w.employee_code,
+      worker_type: w.worker_type,
+      times_attended: Number(timesAttended.toFixed(2)),
+      normal_days: Number(normalDays.toFixed(2)),
+      present_count: presentCount,
+      absent_count: absentCount,
+      half_day_count: halfDayCount,
+      leave_count: leaveCount,
+      ot_count: otCount,
+      sunday_work_count: Number(sundayWorkCount.toFixed(2)),
+      ph_work_count: Number(phWorkCount.toFixed(2)),
+      total_ot_hours: Number(totalOtHours.toFixed(2)),
+      total_late_hours: Number(totalLateHours.toFixed(2)),
+      days_formula: daysFormula,
+      advance_total_rm: advanceTotalRm,
+      advance_count: advItems.length,
+      advance_items: advItems
+    };
+  });
+
+  const totals = workersSummary.reduce((acc, s) => {
+    acc.total_attended_days += s.times_attended;
+    acc.total_absent_days += s.absent_count;
+    acc.total_half_days += s.half_day_count;
+    acc.total_leave_days += s.leave_count;
+    acc.total_late_hours += s.total_late_hours;
+    acc.total_ot_hours += s.total_ot_hours;
+    acc.total_advance_rm += s.advance_total_rm;
+    acc.total_advance_count += s.advance_count;
+    return acc;
+  }, {
+    total_workers: workers.length,
+    total_attended_days: 0,
+    total_absent_days: 0,
+    total_half_days: 0,
+    total_leave_days: 0,
+    total_late_hours: 0,
+    total_ot_hours: 0,
+    total_advance_rm: 0,
+    total_advance_count: 0
+  });
+
+  totals.total_attended_days = Number(totals.total_attended_days.toFixed(2));
+  totals.total_late_hours = Number(totals.total_late_hours.toFixed(2));
+  totals.total_ot_hours = Number(totals.total_ot_hours.toFixed(2));
+  totals.total_advance_rm = Number(totals.total_advance_rm.toFixed(2));
+
+  return {
+    site,
+    year,
+    month,
+    start_date: startDate,
+    end_date: endDate,
+    total_days: totalDays,
+    is_custom_range: isCustomRange,
+    period_label: periodLabel,
+    public_holidays: phRes.rows,
+    workers,
+    records: attRes.rows,
+    advances: advRes.rows.map(a => ({
+      ...a,
+      request_date: a.request_date.substring(0, 10),
+      amount: Number(Number(a.amount || 0).toFixed(2))
+    })),
+    workers_summary: workersSummary,
+    totals
+  };
+}
 
 function normalizeWhatsAppNumber(raw) {
   if (raw === null || raw === undefined) return '';
@@ -373,122 +627,41 @@ router.delete('/api/operations/workers/:id', async function (req, res) {
 // MODULE 3: ATTENDANCE SYSTEM & DAILY SHEET
 // ==========================================
 
-// Get Attendance Sheet for Site and Month
+// Get Attendance Sheet for Site & Selected Date Range (or Year/Month) — includes Cleaner Advance Requests (RM)
 router.get('/api/operations/attendance-sheet', async function (req, res) {
   try {
-    const { site_id, year, month } = req.query;
+    const { site_id, start_date, end_date, year, month } = req.query;
     if (!site_id) return res.status(400).json({ error: 'site_id is required' });
 
-    const currentYear = year ? parseInt(year, 10) : new Date().getFullYear();
-    const currentMonth = month ? parseInt(month, 10) : (new Date().getMonth() + 1);
+    let range;
+    try {
+      range = resolveDateRange({ start_date, end_date, year, month });
+    } catch (e) {
+      return res.status(400).json({ error: e.message });
+    }
 
-    const siteRes = await pool.query('SELECT * FROM sites WHERE id = $1', [Number(site_id)]);
-    if (siteRes.rows.length === 0) return res.status(404).json({ error: 'Site not found' });
-    const site = siteRes.rows[0];
+    const sheetData = await buildAttendanceSheetData(site_id, range);
+    if (!sheetData) return res.status(404).json({ error: 'Site not found' });
 
-    const workersRes = await pool.query(
-      'SELECT id, name, employee_code, worker_type, salary_type, base_salary FROM cleaners WHERE site_id = $1 ORDER BY name ASC',
-      [Number(site_id)]
-    );
-    const workers = workersRes.rows;
-
-    const startDate = `${currentYear}-${String(currentMonth).padStart(2, '0')}-01`;
-    const lastDayNum = new Date(currentYear, currentMonth, 0).getDate();
-    const endDate = `${currentYear}-${String(currentMonth).padStart(2, '0')}-${String(lastDayNum).padStart(2, '0')}`;
-
-    const [attRes, phRes] = await Promise.all([
-      pool.query(
-        `SELECT id, worker_id, site_id, attendance_date::text AS attendance_date,
-                status, in_time, out_time, ot_hours, late_hours, remarks, source, updated_at
-         FROM daily_attendance
-         WHERE site_id = $1 AND attendance_date >= $2 AND attendance_date <= $3
-         ORDER BY attendance_date ASC, worker_id ASC`,
-        [Number(site_id), startDate, endDate]
-      ),
-      pool.query(
-        `SELECT holiday_date::text AS holiday_date, name
-         FROM public_holidays
-         WHERE holiday_date >= $1 AND holiday_date <= $2
-         ORDER BY holiday_date ASC`,
-        [startDate, endDate]
-      )
-    ]);
-
-    const phSet = new Set(phRes.rows.map(p => p.holiday_date.substring(0, 10)));
-
-    // Calculate per-worker attendance summary (e.g. how many times attended this month)
-    const workersSummary = workers.map(w => {
-      const workerRecords = attRes.rows.filter(r => r.worker_id === w.id);
-      let timesAttended = 0;
-      let presentCount = 0;
-      let absentCount = 0;
-      let halfDayCount = 0;
-      let leaveCount = 0;
-      let otCount = 0;
-      let sundayWorkCount = 0;
-      let phWorkCount = 0;
-      let totalOtHours = 0;
-
-      workerRecords.forEach(r => {
-        const { dateStr, isSunday } = getDateDetails(r.attendance_date);
-        const isPH = phSet.has(dateStr);
-
-        if (['Present', 'OT', 'Half Day'].includes(r.status)) {
-          timesAttended += (r.status === 'Half Day' ? 0.5 : 1);
-          if (isSunday) sundayWorkCount += 1;
-          if (isPH) phWorkCount += 1;
-        }
-
-        if (r.status === 'Present') presentCount++;
-        else if (r.status === 'Absent') absentCount++;
-        else if (r.status === 'Half Day') halfDayCount++;
-        else if (r.status === 'Leave') leaveCount++;
-        else if (r.status === 'OT') otCount++;
-
-        totalOtHours += Number(r.ot_hours) || 0;
-      });
-
-      return {
-        worker_id: w.id,
-        worker_name: w.name,
-        employee_code: w.employee_code,
-        worker_type: w.worker_type,
-        times_attended: timesAttended,
-        present_count: presentCount,
-        absent_count: absentCount,
-        half_day_count: halfDayCount,
-        leave_count: leaveCount,
-        ot_count: otCount,
-        sunday_work_count: sundayWorkCount,
-        ph_work_count: phWorkCount,
-        total_ot_hours: Number(totalOtHours.toFixed(2))
-      };
-    });
-
-    return res.json({
-      site,
-      year: currentYear,
-      month: currentMonth,
-      total_days: lastDayNum,
-      public_holidays: phRes.rows,
-      workers,
-      records: attRes.rows,
-      workers_summary: workersSummary
-    });
+    return res.json(sheetData);
   } catch (error) {
     console.error('Error in /api/operations/attendance-sheet', error);
     return res.status(500).json({ error: 'Internal server error: ' + error.message });
   }
 });
 
-// Auto-generate standard monthly schedule for all workers at a site
-router.post('/api/operations/attendance/generate-month', async function (req, res) {
+// Auto-generate standard schedule for all workers at a site across a selected date range (or Year/Month)
+async function handleGenerateAttendanceSheet(req, res) {
   try {
-    const { site_id, year, month } = req.body || {};
+    const { site_id, start_date, end_date, year, month } = req.body || {};
     if (!site_id) return res.status(400).json({ error: 'site_id is required' });
 
-    const currentYear = year ? parseInt(year, 10) : new Date().getFullYear();
-    const currentMonth = month ? parseInt(month, 10) : (new Date().getMonth() + 1);
+    let range;
+    try {
+      range = resolveDateRange({ start_date, end_date, year, month });
+    } catch (e) {
+      return res.status(400).json({ error: e.message });
+    }
 
     const siteRes = await pool.query('SELECT * FROM sites WHERE id = $1', [Number(site_id)]);
     if (siteRes.rows.length === 0) return res.status(404).json({ error: 'Site not found' });
@@ -498,9 +671,7 @@ router.post('/api/operations/attendance/generate-month', async function (req, re
     const workers = workersRes.rows;
     if (workers.length === 0) return res.status(400).json({ error: 'No workers assigned to this site yet.' });
 
-    const startDate = `${currentYear}-${String(currentMonth).padStart(2, '0')}-01`;
-    const lastDayNum = new Date(currentYear, currentMonth, 0).getDate();
-    const endDate = `${currentYear}-${String(currentMonth).padStart(2, '0')}-${String(lastDayNum).padStart(2, '0')}`;
+    const { startDate, endDate, periodLabel } = range;
 
     const phRes = await pool.query(
       `SELECT holiday_date::text AS holiday_date FROM public_holidays WHERE holiday_date >= $1 AND holiday_date <= $2`,
@@ -509,21 +680,22 @@ router.post('/api/operations/attendance/generate-month', async function (req, re
     const phSet = new Set(phRes.rows.map(p => p.holiday_date.substring(0, 10)));
 
     const pattern = site.working_days_pattern || 'Mon-Fri';
+    const activeDaysSet = parseWorkingDaysPattern(pattern);
     let insertedCount = 0;
 
-    for (let d = 1; d <= lastDayNum; d++) {
-      const dateStr = `${currentYear}-${String(currentMonth).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
-      const dt = new Date(currentYear, currentMonth - 1, d);
-      const dow = dt.getDay(); // 0 = Sun, 6 = Sat
+    // Iterate day by day from startDate to endDate safely in UTC
+    const cursor = new Date(`${startDate}T00:00:00Z`);
+    const endDt = new Date(`${endDate}T00:00:00Z`);
 
-      const isSunday = (dow === 0);
-      const isSaturday = (dow === 6);
+    while (cursor <= endDt) {
+      const y = cursor.getUTCFullYear();
+      const m = String(cursor.getUTCMonth() + 1).padStart(2, '0');
+      const d = String(cursor.getUTCDate()).padStart(2, '0');
+      const dateStr = `${y}-${m}-${d}`;
+      const dow = cursor.getUTCDay(); // 0 = Sun, 6 = Sat
       const isPH = phSet.has(dateStr);
 
-      const activeDaysSet = parseWorkingDaysPattern(pattern);
-      const isWorkingDay = activeDaysSet.has(dow) && !isPH;
-
-      if (isWorkingDay) {
+      if (activeDaysSet.has(dow) && !isPH) {
         for (const w of workers) {
           const insertRes = await pool.query(
             `INSERT INTO daily_attendance (
@@ -536,16 +708,136 @@ router.post('/api/operations/attendance/generate-month', async function (req, re
           if (insertRes.rowCount > 0) insertedCount++;
         }
       }
+      cursor.setUTCDate(cursor.getUTCDate() + 1);
     }
 
     return res.json({
       success: true,
-      message: `Generated monthly attendance schedule for ${workers.length} worker(s). (${insertedCount} scheduled days added without overwriting existing records).`,
+      start_date: startDate,
+      end_date: endDate,
+      period_label: periodLabel,
+      message: `Created attendance sheet for ${site.name} (${periodLabel}) — ${workers.length} worker(s), ${insertedCount} scheduled shift(s) added without overwriting existing records.`,
       inserted_count: insertedCount
     });
   } catch (error) {
-    console.error('Error in /api/operations/attendance/generate-month', error);
+    console.error('Error in generate attendance sheet', error);
     return res.status(500).json({ error: 'Internal server error: ' + error.message });
+  }
+}
+
+router.post('/api/operations/attendance/generate-month', handleGenerateAttendanceSheet);
+router.post('/api/operations/attendance/generate', handleGenerateAttendanceSheet);
+
+// ==========================================
+// CLEANER ADVANCE REQUESTS (RM) CRUD
+// ==========================================
+router.get('/api/operations/advances', async function (req, res) {
+  try {
+    const { site_id, worker_id, start_date, end_date, year, month } = req.query;
+    const params = [];
+    let query = `
+      SELECT a.id, a.site_id, a.worker_id, a.request_date::text AS request_date,
+             a.amount::float8 AS amount, a.remarks, a.created_at,
+             c.name AS worker_name, c.employee_code, c.worker_type,
+             s.name AS site_name
+      FROM worker_advances a
+      JOIN cleaners c ON c.id = a.worker_id
+      JOIN sites s ON s.id = a.site_id
+      WHERE 1=1
+    `;
+
+    if (site_id) {
+      params.push(Number(site_id));
+      query += ` AND a.site_id = $${params.length}`;
+    }
+    if (worker_id) {
+      params.push(Number(worker_id));
+      query += ` AND a.worker_id = $${params.length}`;
+    }
+    if ((start_date && end_date) || (year && month)) {
+      let range;
+      try {
+        range = resolveDateRange({ start_date, end_date, year, month });
+      } catch (e) {
+        return res.status(400).json({ error: e.message });
+      }
+      params.push(range.startDate, range.endDate);
+      query += ` AND a.request_date >= $${params.length - 1} AND a.request_date <= $${params.length}`;
+    }
+
+    query += ' ORDER BY a.request_date DESC, a.id DESC';
+    const result = await pool.query(query, params);
+    const advances = result.rows.map(r => ({
+      ...r,
+      request_date: r.request_date.substring(0, 10),
+      amount: Number(Number(r.amount || 0).toFixed(2))
+    }));
+    const totalRm = Number(advances.reduce((s, r) => s + r.amount, 0).toFixed(2));
+    return res.json({ advances, total_advance_rm: totalRm });
+  } catch (error) {
+    console.error('Error in GET /api/operations/advances', error);
+    return res.status(500).json({ error: error.message });
+  }
+});
+
+router.post('/api/operations/advances', async function (req, res) {
+  try {
+    const { site_id, worker_id, request_date, amount, remarks } = req.body || {};
+    if (!site_id || !worker_id || amount === undefined || amount === null || amount === '') {
+      return res.status(400).json({ error: 'site_id, worker_id, and amount (RM) are required' });
+    }
+    const numericAmount = Number(amount);
+    if (!Number.isFinite(numericAmount) || numericAmount <= 0) {
+      return res.status(400).json({ error: 'Advance amount must be greater than RM 0.00' });
+    }
+    const cleanDate = request_date ? String(request_date).trim().substring(0, 10) : new Date().toISOString().substring(0, 10);
+    if (!isValidYmd(cleanDate)) {
+      return res.status(400).json({ error: 'Invalid request_date. Expected YYYY-MM-DD.' });
+    }
+
+    const workerRes = await pool.query(
+      'SELECT id, name, site_id FROM cleaners WHERE id = $1',
+      [Number(worker_id)]
+    );
+    if (workerRes.rows.length === 0) {
+      return res.status(404).json({ error: 'Worker not found' });
+    }
+
+    const insertRes = await pool.query(
+      `INSERT INTO worker_advances (site_id, worker_id, request_date, amount, remarks)
+       VALUES ($1, $2, $3, $4, $5)
+       RETURNING id, site_id, worker_id, request_date::text AS request_date, amount::float8 AS amount, remarks, created_at`,
+      [Number(site_id), Number(worker_id), cleanDate, numericAmount.toFixed(2), (remarks || '').trim()]
+    );
+
+    return res.status(201).json({
+      success: true,
+      message: `Advance request of RM ${numericAmount.toFixed(2)} recorded for ${workerRes.rows[0].name} (${cleanDate}).`,
+      advance: insertRes.rows[0]
+    });
+  } catch (error) {
+    console.error('Error in POST /api/operations/advances', error);
+    return res.status(500).json({ error: error.message });
+  }
+});
+
+router.delete('/api/operations/advances/:id', async function (req, res) {
+  try {
+    const { id } = req.params;
+    const delRes = await pool.query(
+      'DELETE FROM worker_advances WHERE id = $1 RETURNING id, amount::float8 AS amount',
+      [Number(id)]
+    );
+    if (delRes.rowCount === 0) {
+      return res.status(404).json({ error: 'Advance request not found' });
+    }
+    return res.json({
+      success: true,
+      message: `Removed advance request (RM ${Number(delRes.rows[0].amount || 0).toFixed(2)}).`
+    });
+  } catch (error) {
+    console.error('Error in DELETE /api/operations/advances/:id', error);
+    return res.status(500).json({ error: error.message });
   }
 });
 
@@ -699,197 +991,79 @@ router.post('/api/operations/attendance', async function (req, res) {
 // MODULE 4: SALARY CALCULATION & PAYROLL
 // ==========================================
 
-// Get Payroll Summary & Salary Calculation
-router.get('/api/operations/payroll', async function (req, res) {
+// ==========================================
+// ATTENDANCE SHEET DISPATCH TO ACCOUNTS & ADDITIONAL RECIPIENTS
+// ==========================================
+router.post('/api/operations/attendance/send-email', async function (req, res) {
   try {
-    const { site_id, year, month } = req.query;
-    if (!site_id) return res.status(400).json({ error: 'site_id is required' });
-
-    const currentYear = year ? parseInt(year, 10) : new Date().getFullYear();
-    const currentMonth = month ? parseInt(month, 10) : (new Date().getMonth() + 1);
-
-    const siteRes = await pool.query('SELECT * FROM sites WHERE id = $1', [Number(site_id)]);
-    if (siteRes.rows.length === 0) return res.status(404).json({ error: 'Site not found' });
-    const site = siteRes.rows[0];
-
-    const workersRes = await pool.query(
-      'SELECT id, name, employee_code, worker_type, salary_type, base_salary, phone FROM cleaners WHERE site_id = $1 ORDER BY name ASC',
-      [Number(site_id)]
-    );
-    const workers = workersRes.rows;
-
-    const startDate = `${currentYear}-${String(currentMonth).padStart(2, '0')}-01`;
-    const lastDayNum = new Date(currentYear, currentMonth, 0).getDate();
-    const endDate = `${currentYear}-${String(currentMonth).padStart(2, '0')}-${String(lastDayNum).padStart(2, '0')}`;
-
-    const [attRes, phRes] = await Promise.all([
-      pool.query(
-        `SELECT worker_id, attendance_date::text AS attendance_date, status, in_time, out_time, ot_hours, late_hours, remarks
-         FROM daily_attendance
-         WHERE site_id = $1 AND attendance_date >= $2 AND attendance_date <= $3`,
-        [Number(site_id), startDate, endDate]
-      ),
-      pool.query(
-        `SELECT holiday_date::text AS holiday_date, name
-         FROM public_holidays
-         WHERE holiday_date >= $1 AND holiday_date <= $2`,
-        [startDate, endDate]
-      )
-    ]);
-
-    // Group attendance by worker_id
-    const attByWorker = {};
-    attRes.rows.forEach(r => {
-      if (!attByWorker[r.worker_id]) attByWorker[r.worker_id] = [];
-      attByWorker[r.worker_id].push(r);
-    });
-
-    // Calculate payroll for each worker
-    const payrollItems = workers.map(w => {
-      const workerAtt = attByWorker[w.id] || [];
-      return calculateWorkerSalary({
-        worker: w,
-        site,
-        year: currentYear,
-        month: currentMonth,
-        attendanceRecords: workerAtt,
-        publicHolidays: phRes.rows
-      });
-    });
-
-    const totals = payrollItems.reduce((acc, item) => {
-      acc.total_gross += item.gross_salary;
-      acc.total_deductions += item.deductions.total;
-      acc.total_ot_pay += item.ot_pay;
-      acc.total_net += item.net_salary;
-      return acc;
-    }, { total_gross: 0, total_deductions: 0, total_ot_pay: 0, total_net: 0 });
-
-    totals.total_gross = Number(totals.total_gross.toFixed(2));
-    totals.total_deductions = Number(totals.total_deductions.toFixed(2));
-    totals.total_ot_pay = Number(totals.total_ot_pay.toFixed(2));
-    totals.total_net = Number(totals.total_net.toFixed(2));
-
-    return res.json({
-      site,
-      year: currentYear,
-      month: currentMonth,
-      public_holidays: phRes.rows,
-      workers_payroll: payrollItems,
-      totals
-    });
-  } catch (error) {
-    console.error('Error in /api/operations/payroll', error);
-    return res.status(500).json({ error: 'Internal server error: ' + error.message });
-  }
-});
-
-// Send Report by Email to Accounts (Default: acctcm06@gmail.com)
-router.post('/api/operations/payroll/send-email', async function (req, res) {
-  try {
-    const { site_id, year, month, recipient_email, notes } = req.body || {};
+    const { site_id, start_date, end_date, year, month, recipients, recipient_email, notes } = req.body || {};
 
     if (!site_id) {
       return res.status(400).json({ error: 'site_id is required' });
     }
 
-    const targetEmail = (recipient_email && recipient_email.trim().length > 0)
-      ? recipient_email.trim()
-      : 'acctcm06@gmail.com';
+    let range;
+    try {
+      range = resolveDateRange({ start_date, end_date, year, month });
+    } catch (e) {
+      return res.status(400).json({ error: e.message });
+    }
 
-    const currentYear = year ? parseInt(year, 10) : new Date().getFullYear();
-    const currentMonth = month ? parseInt(month, 10) : (new Date().getMonth() + 1);
+    const sheetData = await buildAttendanceSheetData(site_id, range);
+    if (!sheetData) return res.status(404).json({ error: 'Site not found' });
 
-    // Fetch site & payroll calculation
-    const siteRes = await pool.query('SELECT * FROM sites WHERE id = $1', [Number(site_id)]);
-    if (siteRes.rows.length === 0) return res.status(404).json({ error: 'Site not found' });
-    const site = siteRes.rows[0];
+    const recipientList = parseEmailRecipients(recipients || recipient_email || 'acctcm06@gmail.com');
+    const recipientsStr = recipientList.join(', ');
 
-    const workersRes = await pool.query(
-      'SELECT id, name, employee_code, worker_type, salary_type, base_salary FROM cleaners WHERE site_id = $1 ORDER BY name ASC',
-      [Number(site_id)]
-    );
-    const workers = workersRes.rows;
+    const { site, start_date: sDate, end_date: eDate, period_label: periodLabel, workers_summary: summaries, advances, public_holidays: phs, totals } = sheetData;
 
-    const startDate = `${currentYear}-${String(currentMonth).padStart(2, '0')}-01`;
-    const lastDayNum = new Date(currentYear, currentMonth, 0).getDate();
-    const endDate = `${currentYear}-${String(currentMonth).padStart(2, '0')}-${String(lastDayNum).padStart(2, '0')}`;
+    const subject = `Attendance Sheet & Advances: ${site.name} (${sDate} to ${eDate})${totals.total_advance_rm > 0 ? ` [Advances: RM ${totals.total_advance_rm.toFixed(2)}]` : ''}`;
 
-    const [attRes, phRes] = await Promise.all([
-      pool.query(
-        `SELECT worker_id, attendance_date::text AS attendance_date, status, in_time, out_time, ot_hours, late_hours, remarks
-         FROM daily_attendance
-         WHERE site_id = $1 AND attendance_date >= $2 AND attendance_date <= $3`,
-        [Number(site_id), startDate, endDate]
-      ),
-      pool.query(
-        `SELECT holiday_date::text AS holiday_date, name
-         FROM public_holidays
-         WHERE holiday_date >= $1 AND holiday_date <= $2`,
-        [startDate, endDate]
-      )
-    ]);
-
-    const attByWorker = {};
-    attRes.rows.forEach(r => {
-      if (!attByWorker[r.worker_id]) attByWorker[r.worker_id] = [];
-      attByWorker[r.worker_id].push(r);
-    });
-
-    const payrollItems = workers.map(w => {
-      const workerAtt = attByWorker[w.id] || [];
-      return calculateWorkerSalary({
-        worker: w,
-        site,
-        year: currentYear,
-        month: currentMonth,
-        attendanceRecords: workerAtt,
-        publicHolidays: phRes.rows
-      });
-    });
-
-    const totals = payrollItems.reduce((acc, item) => {
-      acc.total_gross += item.gross_salary;
-      acc.total_deductions += item.deductions.total;
-      acc.total_ot_pay += item.ot_pay;
-      acc.total_net += item.net_salary;
-      return acc;
-    }, { total_gross: 0, total_deductions: 0, total_ot_pay: 0, total_net: 0 });
-
-    const mNames = ['', 'January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
-    const monthName = `${mNames[currentMonth]} ${currentYear}`;
-    const subject = `Payroll & Attendance Statement: ${site.name} — ${monthName} [Net Total: RM ${totals.total_net.toFixed(2)}]`;
-
-    // Construct clear, comprehensive plain-text body with exact Days Worked Formula
     let textReport = `==========================================================\n`;
-    textReport += `ACCOUNTS & PAYROLL STATEMENT — ${site.name.toUpperCase()}\n`;
-    textReport += `Period: ${monthName}\n`;
-    textReport += `Site Work Pattern: ${site.working_days_pattern} (${site.working_time_start} - ${site.working_time_end})\n`;
+    textReport += `SITE ATTENDANCE SHEET & ADVANCE REQUESTS — ${site.name.toUpperCase()}\n`;
+    textReport += `Period: ${periodLabel}\n`;
+    textReport += `Date Range: ${sDate} to ${eDate} (${sheetData.total_days} calendar days)\n`;
+    textReport += `Site Work Pattern: ${site.working_days_pattern} (${site.working_time_start} - ${site.working_time_end}, ${site.break_time_minutes || 60}m unpaid break)\n`;
+    textReport += `Public Holidays in Period: ${phs.length}${phs.length > 0 ? ' (' + phs.map(p => `${p.holiday_date.substring(0, 10)} ${p.name}`).join(', ') + ')' : ''}\n`;
+    textReport += `Recipients: ${recipientsStr}\n`;
     textReport += `Generated: ${new Date().toLocaleString('en-MY', { timeZone: 'Asia/Kuala_Lumpur' })}\n`;
     textReport += `==========================================================\n\n`;
 
     textReport += `SUMMARY TOTALS:\n`;
-    textReport += `- Total Active Workers: ${payrollItems.length}\n`;
-    textReport += `- Gross Base Total: RM ${totals.total_gross.toFixed(2)}\n`;
-    textReport += `- Total Deductions: -RM ${totals.total_deductions.toFixed(2)}\n`;
-    textReport += `- Total Overtime Pay: +RM ${totals.total_ot_pay.toFixed(2)}\n`;
-    textReport += `>>> FINAL NET PAYABLE: RM ${totals.total_net.toFixed(2)} <<<\n\n`;
+    textReport += `- Total Workers: ${totals.total_workers}\n`;
+    textReport += `- Total Days Attended: ${totals.total_attended_days} days\n`;
+    textReport += `- Total Absent Days: ${totals.total_absent_days} | Half Days: ${totals.total_half_days} | Leave: ${totals.total_leave_days}\n`;
+    textReport += `- Total Late Hours: ${totals.total_late_hours}h | Total OT Hours: ${totals.total_ot_hours}h\n`;
+    textReport += `>>> TOTAL ADVANCE REQUESTED: RM ${totals.total_advance_rm.toFixed(2)} (${totals.total_advance_count} request${totals.total_advance_count === 1 ? '' : 's'}) <<<\n\n`;
 
     textReport += `----------------------------------------------------------\n`;
-    textReport += `INDIVIDUAL WORKER BREAKDOWN:\n`;
+    textReport += `INDIVIDUAL WORKER ATTENDANCE & ADVANCE BREAKDOWN:\n`;
     textReport += `----------------------------------------------------------\n`;
 
-    payrollItems.forEach((p, idx) => {
-      textReport += `\n${idx + 1}. ${p.worker_name} (${p.employee_code || 'Worker'}) — ${p.worker_type} [${p.salary_type.toUpperCase()}]\n`;
-      textReport += `   - Base Salary: RM ${p.base_salary.toFixed(2)}\n`;
-      textReport += `   - DAYS WORKED: ${p.days_worked?.formula || 'N/A'}\n`;
-      textReport += `   - Standard Scheduled Working Days: ${p.auto_counted_working_days} days\n`;
-      textReport += `   - Attendance: ${p.attendance_summary.present_days} Present | ${p.attendance_summary.absent_days} Absent | ${p.attendance_summary.half_days} Half Day\n`;
-      textReport += `   - Calculated Rates: RM ${p.per_day_salary.toFixed(2)}/day | RM ${p.per_hour_salary.toFixed(2)}/hour (${p.net_working_hours}h net/day)\n`;
-      textReport += `   - Deductions: Absent -RM ${p.deductions.absent.toFixed(2)}, Half Day -RM ${p.deductions.half_day.toFixed(2)}, Late (${p.attendance_summary.total_late_hours}h) -RM ${p.deductions.late.toFixed(2)} (Total Ded: -RM ${p.deductions.total.toFixed(2)})\n`;
-      textReport += `   - Overtime: Normal Mon–Sat (1.5x): ${p.ot_breakdown.normal_hours}h = +RM ${p.ot_breakdown.normal_pay.toFixed(2)} | Sunday/PH (2.0x): ${p.ot_breakdown.rest_ph_hours}h = +RM ${p.ot_breakdown.rest_ph_pay.toFixed(2)} (Total OT: +RM ${p.ot_pay.toFixed(2)})\n`;
-      textReport += `   >>> NET PAYABLE SALARY: RM ${p.net_salary.toFixed(2)} <<<\n`;
+    summaries.forEach((w, idx) => {
+      textReport += `\n${idx + 1}. ${w.worker_name} (${w.employee_code || 'Worker'}) — ${w.worker_type}\n`;
+      textReport += `   - Days Attended: ${w.days_formula}\n`;
+      textReport += `   - Breakdown: Present ${w.present_count}d | Absent ${w.absent_count}d | Half Day ${w.half_day_count}d | Leave ${w.leave_count}d | OT Days ${w.ot_count}d\n`;
+      textReport += `   - Hours: Late ${w.total_late_hours}h | OT ${w.total_ot_hours}h\n`;
+      if (w.advance_total_rm > 0) {
+        const advDetail = w.advance_items
+          .map(a => `${a.request_date}: RM ${a.amount.toFixed(2)}${a.remarks ? ` (${a.remarks})` : ''}`)
+          .join('; ');
+        textReport += `   >>> ADVANCE REQUESTED: RM ${w.advance_total_rm.toFixed(2)} [${advDetail}] <<<\n`;
+      } else {
+        textReport += `   - Advance Requested: RM 0.00\n`;
+      }
     });
+
+    if (advances.length > 0) {
+      textReport += `\n----------------------------------------------------------\n`;
+      textReport += `ITEMIZED ADVANCE REQUESTS (${sDate} to ${eDate}):\n`;
+      textReport += `----------------------------------------------------------\n`;
+      advances.forEach((a, i) => {
+        textReport += `${i + 1}. ${a.request_date} | ${a.worker_name} (${a.employee_code || '—'}) | RM ${a.amount.toFixed(2)}${a.remarks ? ` — ${a.remarks}` : ''}\n`;
+      });
+      textReport += `TOTAL ADVANCES: RM ${totals.total_advance_rm.toFixed(2)}\n`;
+    }
 
     if (notes) {
       textReport += `\n----------------------------------------------------------\n`;
@@ -897,32 +1071,31 @@ router.post('/api/operations/payroll/send-email', async function (req, res) {
     }
 
     textReport += `\n==========================================================\n`;
-    textReport += `Certified by OPS Operations Executive.\n`;
+    textReport += `Prepared by OPS Executive for Accounts processing.\n`;
 
-    const reportData = {
+    const dispatchPayload = {
       site_name: site.name,
-      year: currentYear,
-      month: currentMonth,
-      month_name: monthName,
-      recipient: targetEmail,
-      workers: payrollItems,
+      start_date: sDate,
+      end_date: eDate,
+      period_label: periodLabel,
+      recipients: recipientList,
+      workers_summary: summaries,
+      advances,
       totals,
       notes: notes || '',
       generated_at: new Date().toISOString()
     };
 
-    // Save report in payroll_reports table
     await pool.query(
-      `INSERT INTO payroll_reports (site_id, year, month, report_data, sent_to_email, sent_at)
+      `INSERT INTO attendance_dispatches (site_id, start_date, end_date, recipients, report_data, sent_at)
        VALUES ($1, $2, $3, $4, $5, now())`,
-      [Number(site_id), currentYear, currentMonth, JSON.stringify(reportData), targetEmail]
+      [Number(site_id), sDate, eDate, recipientsStr, JSON.stringify(dispatchPayload)]
     );
 
-    // Direct Gmail Web Compose link & mailto link (100% reliable on all devices)
-    const gmailUrl = `https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(targetEmail)}&su=${encodeURIComponent(subject)}&body=${encodeURIComponent(textReport)}`;
-    const mailtoUrl = `mailto:${targetEmail}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(textReport)}`;
+    const toParam = recipientList.join(',');
+    const gmailUrl = `https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(toParam)}&su=${encodeURIComponent(subject)}&body=${encodeURIComponent(textReport)}`;
+    const mailtoUrl = `mailto:${toParam}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(textReport)}`;
 
-    // If SMTP environment variables are configured on Render, attempt nodemailer dispatch
     let smtpDispatched = false;
     let smtpError = null;
     if (process.env.SMTP_HOST && process.env.SMTP_USER && process.env.SMTP_PASS) {
@@ -939,7 +1112,7 @@ router.post('/api/operations/payroll/send-email', async function (req, res) {
 
         await transporter.sendMail({
           from: process.env.SMTP_FROM || `"OPS Attendance" <${process.env.SMTP_USER}>`,
-          to: targetEmail,
+          to: recipientsStr,
           subject,
           text: textReport
         });
@@ -952,7 +1125,8 @@ router.post('/api/operations/payroll/send-email', async function (req, res) {
 
     return res.json({
       success: true,
-      target_email: targetEmail,
+      recipients: recipientList,
+      target_email: recipientsStr,
       subject,
       smtp_dispatched: smtpDispatched,
       smtp_error: smtpError,
@@ -960,12 +1134,12 @@ router.post('/api/operations/payroll/send-email', async function (req, res) {
       mailto_url: mailtoUrl,
       report_text: textReport,
       message: smtpDispatched
-        ? `Payroll statement sent via SMTP directly to ${targetEmail}!`
-        : `Payroll statement recorded for ${targetEmail}. Open Gmail compose to dispatch immediately.`,
-      report: reportData
+        ? `Attendance sheet sent via SMTP directly to ${recipientsStr}!`
+        : `Attendance sheet recorded for ${recipientsStr}. Open Gmail compose to send immediately.`,
+      report: dispatchPayload
     });
   } catch (error) {
-    console.error('Error in send-email', error);
+    console.error('Error in /api/operations/attendance/send-email', error);
     return res.status(500).json({ error: 'Internal server error: ' + error.message });
   }
 });
@@ -977,7 +1151,7 @@ router.post('/api/operations/payroll/send-email', async function (req, res) {
 // Summary metrics (Dashboard top cards)
 router.get('/api/operations/summary', async function (_req, res) {
   try {
-    const [sitesRes, workersRes, attRes, checkinsRes] = await Promise.all([
+    const [sitesRes, workersRes, attRes, checkinsRes, advRes] = await Promise.all([
       pool.query('SELECT COUNT(*)::int AS count FROM sites'),
       pool.query('SELECT COUNT(*)::int AS count FROM cleaners'),
       pool.query(`
@@ -997,6 +1171,13 @@ router.get('/api/operations/summary', async function (_req, res) {
           COUNT(*) FILTER (WHERE status = 'rejected')::int AS rejected_count
         FROM checkins
       `),
+      pool.query(`
+        SELECT
+          COALESCE(SUM(amount), 0)::float8 AS month_advance_total,
+          COUNT(*)::int AS month_advance_count
+        FROM worker_advances
+        WHERE date_trunc('month', request_date) = date_trunc('month', CURRENT_DATE)
+      `)
     ]);
 
     return res.json({
@@ -1010,6 +1191,8 @@ router.get('/api/operations/summary', async function (_req, res) {
       pending_count: checkinsRes.rows[0].pending_count,
       approved_count: checkinsRes.rows[0].approved_count,
       rejected_count: checkinsRes.rows[0].rejected_count,
+      month_advance_total: Number(Number(advRes.rows[0].month_advance_total || 0).toFixed(2)),
+      month_advance_count: advRes.rows[0].month_advance_count || 0
     });
   } catch (error) {
     console.error('Error in /api/operations/summary', error);
