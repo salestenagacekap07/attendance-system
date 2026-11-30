@@ -827,8 +827,7 @@
             <input type="date" id="attEndDate" />
           </div>
           <div style="display:flex; gap:8px; flex-wrap:wrap;">
-            <button type="button" class="btn-success" id="btnAutoGenerateMonth" title="Create attendance sheet for the selected site & date range without overwriting existing records">⚡ Create Attendance Sheet</button>
-            <button type="button" class="btn" id="loadAttSheetBtn">🔍 Load Sheet</button>
+            <button type="button" class="btn-success" id="btnAutoGenerateMonth" title="Create missing scheduled working days (never overwrites PIC approvals or manual edits) and load the attendance sheet">⚡ Create & Load Attendance Sheet</button>
           </div>
         </div>
 
@@ -2198,7 +2197,7 @@
         // 3. Render Detailed Daily Records (Time In, Time Out & Hours Worked Excl. Break)
         const tbody = document.getElementById('attSheetTableBody');
         if (!currentAttSheet.records || !currentAttSheet.records.length) {
-          tbody.innerHTML = '<tr><td colspan="12" style="text-align:center; padding:20px; color:#64748b;">No daily attendance records for ' + currentAttSheet.start_date + ' to ' + currentAttSheet.end_date + '. Click "⚡ Create Attendance Sheet" above to populate scheduled working days!</td></tr>';
+          tbody.innerHTML = '<tr><td colspan="12" style="text-align:center; padding:20px; color:#64748b;">No daily attendance records for ' + currentAttSheet.start_date + ' to ' + currentAttSheet.end_date + '. Click "⚡ Create & Load Attendance Sheet" above to populate scheduled working days!</td></tr>';
           return;
         }
 
@@ -2251,7 +2250,6 @@
       }
     }
 
-    document.getElementById('loadAttSheetBtn').addEventListener('click', () => loadAttendanceSheet(false));
     document.getElementById('attSiteSelect').addEventListener('change', () => loadAttendanceSheet(false));
     document.getElementById('attYearSelect').addEventListener('change', () => {
       syncMonthToDateRange();
@@ -2264,7 +2262,7 @@
     document.getElementById('attStartDate').addEventListener('change', () => loadAttendanceSheet(false));
     document.getElementById('attEndDate').addEventListener('change', () => loadAttendanceSheet(false));
 
-    // Create / Generate Attendance Sheet for Selected Site & Date Range
+    // Combined 1-Click Create & Load Attendance Sheet for Selected Site & Date Range
     document.getElementById('btnAutoGenerateMonth').addEventListener('click', async () => {
       const siteId = document.getElementById('attSiteSelect').value;
       const startDate = document.getElementById('attStartDate').value;
@@ -2283,12 +2281,10 @@
         return;
       }
 
-      const siteObj = sites.find(s => String(s.id) === String(siteId));
-      const siteName = siteObj ? siteObj.name : 'this site';
-
-      if (!confirm(`Create attendance sheet for ${siteName} from ${startDate} to ${endDate}?\n\nThis populates scheduled working days for all workers at this site without overwriting existing attendance or PIC phone approvals. You can send it to Accounts right after!`)) {
-        return;
-      }
+      const btn = document.getElementById('btnAutoGenerateMonth');
+      const originalText = btn.textContent;
+      btn.disabled = true;
+      btn.textContent = '⏳ Creating & Loading...';
 
       try {
         const res = await fetch('/api/operations/attendance/generate', {
@@ -2298,14 +2294,22 @@
         });
         const data = await res.json();
         if (!res.ok) {
-          alert(data.error || 'Failed to create attendance sheet.');
+          await loadAttendanceSheet(false);
+          showToast(`⚠️ ${data.error || 'Loaded existing attendance sheet.'}`);
           return;
         }
-        showToast(`✅ ${data.message} Ready to send to Accounts!`);
+        if (data.inserted_count > 0) {
+          showToast(`✅ Sheet created & loaded (${data.inserted_count} shift(s) added). Ready for Accounts!`);
+        } else {
+          showToast('✅ Attendance sheet loaded & up to date!');
+        }
         await loadAttendanceSheet(true);
         await loadSummary();
       } catch (err) {
-        alert('Network error creating attendance sheet.');
+        alert('Network error loading attendance sheet.');
+      } finally {
+        btn.disabled = false;
+        btn.textContent = originalText;
       }
     });
 
