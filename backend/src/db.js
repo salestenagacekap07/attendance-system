@@ -5,7 +5,7 @@ const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', 'postgres', 'db']);
 let poolConfig = {
   max: 15,
   idleTimeoutMillis: 30000,
-  connectionTimeoutMillis: 10000,
+  connectionTimeoutMillis: 15000,
 };
 
 if (process.env.DATABASE_URL) {
@@ -39,10 +39,10 @@ if (process.env.DATABASE_URL) {
     }
   }
 } else {
+  console.warn('[DB] DATABASE_URL is not set — falling back to local PostgreSQL.');
   poolConfig = {
     ...poolConfig,
-    connectionString: 'postgres://attendance:VphLXYzMiig5VtuA0G8YQsJDtaQCSWMr@dpg-dbv7g72jnfac73crh4ig-a.singapore-postgres.render.com:5432/attendance_g2d6',
-    ssl: { rejectUnauthorized: false }
+    connectionString: 'postgres://localhost:5432/attendance',
   };
 }
 
