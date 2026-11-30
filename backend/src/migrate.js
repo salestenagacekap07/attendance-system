@@ -180,6 +180,14 @@ async function migrate() {
       CREATE INDEX IF NOT EXISTS idx_att_dispatches_site_dates ON attendance_dispatches(site_id, start_date, end_date);
     `);
 
+    // 8. Ensure app_config exists (used to track 90-day archive downloads & wipes)
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS app_config (
+        key TEXT PRIMARY KEY,
+        value TEXT NOT NULL
+      );
+    `);
+
     // Backfill existing approved checkins into daily_attendance so history is preserved
     await client.query(`
       INSERT INTO daily_attendance (site_id, worker_id, attendance_date, status, in_time, out_time, remarks, source)

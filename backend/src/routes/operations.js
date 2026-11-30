@@ -1764,4 +1764,221 @@ router.get('/api/operations/storage-stats', async function (_req, res) {
   }
 });
 
+// ==========================================
+// 90-DAY CLOCK-IN / CLOCK-OUT ARCHIVE & SAFE WIPE (ANTI-BLOAT)
+// ==========================================
+const CLOCKIN_ARCHIVE_DAYS = Math.max(1, parseInt(process.env.CLOCKIN_ARCHIVE_DAYS || '90', 10));
+
+async function getAppConfigMap(keys) {
+  const res = await pool.query('SELECT key, value FROM app_config WHERE key = ANY($1::text[])', [keys]);
+  const map = {};
+  res.rows.forEach(r => { map[r.key] = r.value; });
+  return map;
+}
+
+async function setAppConfig(key, value) {
+  await pool.query(
+    `INSERT INTO app_config (key, value)
+     VALUES ($1, $2)
+     ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`,
+    [key, String(value)]
+  );
+}
+
+// Check 90-day archive status & whether OPS should be prompted to download and wipe
+router.get('/api/operations/archive/status', async function (_req, res) {
+  try {
+    const [dbSizeRes, statsRes, cfg] = await Promise.all([
+      pool.query(`
+        SELECT pg_size_pretty(pg_database_size(current_database())) AS db_size_pretty,
+               pg_database_size(current_database()) AS db_size_bytes
+      `),
+      pool.query(
+        `SELECT
+           COUNT(*)::int AS total_checkins,
+           COUNT(*) FILTER (WHERE created_at < NOW() - ($1::text || ' days')::interval)::int AS old_checkins_count,
+           COUNT(photo_data) FILTER (WHERE created_at < NOW() - ($1::text || ' days')::interval)::int AS old_selfies_count,
+           MIN(created_at AT TIME ZONE 'Asia/Kuala_Lumpur')::date::text AS oldest_checkin_date,
+           MAX(created_at AT TIME ZONE 'Asia/Kuala_Lumpur')::date::text AS newest_checkin_date,
+           (NOW() AT TIME ZONE 'Asia/Kuala_Lumpur' - ($1::text || ' days')::interval)::date::text AS cutoff_date
+         FROM checkins`,
+        [String(CLOCKIN_ARCHIVE_DAYS)]
+      ),
+      getAppConfigMap([
+        'last_clockin_archive_download_at',
+        'last_clockin_wipe_at',
+        'last_clockin_wipe_count'
+      ])
+    ]);
+
+    const s = statsRes.rows[0];
+    const dbBytes = Number(dbSizeRes.rows[0].db_size_bytes || 0);
+    const dbMb = Number((dbBytes / (1024 * 1024)).toFixed(2));
+    const lastDownloadAt = cfg.last_clockin_archive_download_at || null;
+    const downloadRecent = lastDownloadAt
+      ? (Date.now() - new Date(lastDownloadAt).getTime()) < 24 * 60 * 60 * 1000
+      : false;
+
+    return res.json({
+      archive_days: CLOCKIN_ARCHIVE_DAYS,
+      db_size_pretty: dbSizeRes.rows[0].db_size_pretty,
+      db_size_bytes: dbBytes,
+      db_size_mb: dbMb,
+      total_checkins: s.total_checkins,
+      old_checkins_count: s.old_checkins_count,
+      old_selfies_count: s.old_selfies_count,
+      oldest_checkin_date: s.oldest_checkin_date || null,
+      newest_checkin_date: s.newest_checkin_date || null,
+      cutoff_date: s.cutoff_date,
+      needs_archive_action: s.old_checkins_count > 0,
+      last_downloaded_at: lastDownloadAt,
+      download_verified_recently: downloadRecent,
+      last_wiped_at: cfg.last_clockin_wipe_at || null,
+      last_wiped_count: cfg.last_clockin_wipe_count ? Number(cfg.last_clockin_wipe_count) : 0
+    });
+  } catch (err) {
+    console.error('Error in /api/operations/archive/status', err);
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+// Download Overall Clock-In & Clock-Out Excel (.xlsx) for ALL employees across ALL sites (JUST Clock-In & Out)
+router.get('/api/operations/archive/download-clockin-excel', async function (req, res) {
+  try {
+    const scope = req.query.scope === 'older_than_90' ? 'older_than_90' : 'all';
+
+    let query = `
+      SELECT
+        TO_CHAR(ci.created_at AT TIME ZONE 'Asia/Kuala_Lumpur', 'YYYY-MM-DD') AS clock_date,
+        TO_CHAR(ci.created_at AT TIME ZONE 'Asia/Kuala_Lumpur', 'HH24:MI:SS') AS clock_time,
+        s.name AS site_name,
+        COALESCE(cl.employee_code, '') AS employee_code,
+        cl.name AS employee_name,
+        COALESCE(cl.worker_type, 'Cleaner') AS worker_type,
+        CASE WHEN ci.action_type = 'time_out' THEN 'TIME OUT' ELSE 'TIME IN' END AS clock_action,
+        ci.status AS approval_status,
+        COALESCE(s.pic_name, p.name, '') AS pic_name,
+        COALESCE(ci.remark, '') AS remark
+      FROM checkins ci
+      JOIN cleaners cl ON cl.id = ci.cleaner_id
+      JOIN sites s ON s.id = ci.site_id
+      LEFT JOIN pics p ON p.id = ci.pic_id
+    `;
+    const params = [];
+    if (scope === 'older_than_90') {
+      params.push(String(CLOCKIN_ARCHIVE_DAYS));
+      query += ` WHERE ci.created_at < NOW() - ($1::text || ' days')::interval`;
+    }
+    query += ` ORDER BY ci.created_at ASC, ci.id ASC`;
+
+    const { rows } = await pool.query(query, params);
+
+    const wb = new ExcelJS.Workbook();
+    wb.creator = 'OPS Attendance System — Clock-In/Out Archive';
+    wb.created = new Date();
+
+    const ws = wb.addWorksheet('Overall_Clock_In_Out');
+    const headers = [
+      'Date',
+      'Time (MYT)',
+      'Site Name',
+      'Emp No',
+      'Employee Name',
+      'Category',
+      'Clock Action',
+      'Approval Status',
+      'PIC Name',
+      'Remark'
+    ];
+    const hRow = ws.addRow(headers);
+    hRow.font = { bold: true, color: { argb: 'FFFFFFFF' } };
+    hRow.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1E3A8A' } };
+
+    rows.forEach(r => {
+      const row = ws.addRow([
+        r.clock_date,
+        r.clock_time,
+        r.site_name,
+        String(r.employee_code || ''),
+        r.employee_name,
+        r.worker_type,
+        r.clock_action,
+        r.approval_status,
+        r.pic_name,
+        r.remark
+      ]);
+      row.getCell(4).numFmt = '@';
+    });
+
+    ws.columns = [
+      { width: 13 }, { width: 12 }, { width: 22 }, { width: 13 }, { width: 24 },
+      { width: 16 }, { width: 13 }, { width: 15 }, { width: 18 }, { width: 30 }
+    ];
+
+    // Record download timestamp in app_config so backend verifies archive was downloaded before wipe
+    await setAppConfig('last_clockin_archive_download_at', new Date().toISOString());
+
+    const todayStr = new Date().toISOString().substring(0, 10);
+    const scopeTag = scope === 'older_than_90' ? `OlderThan${CLOCKIN_ARCHIVE_DAYS}Days` : 'AllEmployees';
+    const filename = `Overall_Clock_In_Out_${scopeTag}_${todayStr}.xlsx`;
+    const buffer = await wb.xlsx.writeBuffer();
+
+    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+    return res.send(Buffer.from(buffer));
+  } catch (err) {
+    console.error('Error in /api/operations/archive/download-clockin-excel', err);
+    return res.status(500).json({ error: 'Failed to generate Clock-In/Out archive: ' + err.message });
+  }
+});
+
+// Safely wipe ONLY Clock-In & Clock-Out records older than 90 days (requires recent Excel archive download first)
+router.post('/api/operations/archive/wipe-old-clockins', async function (req, res) {
+  try {
+    const { confirm } = req.body || {};
+    if (confirm !== true) {
+      return res.status(400).json({ error: 'Explicit confirmation is required before wiping old clock-in/out records.' });
+    }
+
+    // Safety Guardrail: Ensure OPS downloaded the Overall Clock-In & Out Excel archive within last 24 hours
+    const cfg = await getAppConfigMap(['last_clockin_archive_download_at']);
+    const lastDownloadAt = cfg.last_clockin_archive_download_at;
+    const isRecentDownload = lastDownloadAt && (Date.now() - new Date(lastDownloadAt).getTime()) < 24 * 60 * 60 * 1000;
+    if (!isRecentDownload) {
+      return res.status(400).json({
+        error: 'Safety Lock: Please download the Overall Clock-In & Out Excel archive FIRST before wiping data.'
+      });
+    }
+
+    // Delete ONLY checkins older than 90 days — NEVER touches sites, workers, PICs, holidays, daily_attendance, or advances!
+    const delRes = await pool.query(
+      `DELETE FROM checkins
+       WHERE created_at < NOW() - ($1::text || ' days')::interval`,
+      [String(CLOCKIN_ARCHIVE_DAYS)]
+    );
+
+    const deletedCount = delRes.rowCount || 0;
+    await setAppConfig('last_clockin_wipe_at', new Date().toISOString());
+    await setAppConfig('last_clockin_wipe_count', String(deletedCount));
+
+    const [dbSizeRes, remRes] = await Promise.all([
+      pool.query(`SELECT pg_size_pretty(pg_database_size(current_database())) AS db_size_pretty`),
+      pool.query(`SELECT COUNT(*)::int AS remaining_checkins FROM checkins`)
+    ]);
+
+    return res.json({
+      success: true,
+      deleted_count: deletedCount,
+      remaining_checkins: remRes.rows[0].remaining_checkins,
+      db_size_pretty: dbSizeRes.rows[0].db_size_pretty,
+      message: deletedCount > 0
+        ? `Wiped ${deletedCount} clock-in/out record(s) older than ${CLOCKIN_ARCHIVE_DAYS} days. Sites, workers, attendance sheets & advances remain 100% intact.`
+        : `No clock-in/out records older than ${CLOCKIN_ARCHIVE_DAYS} days were found to wipe.`
+    });
+  } catch (err) {
+    console.error('Error in /api/operations/archive/wipe-old-clockins', err);
+    return res.status(500).json({ error: 'Failed to wipe old clock-in/out records: ' + err.message });
+  }
+});
+
 module.exports = router;
