@@ -379,12 +379,12 @@ async function buildAccountsExcelBuffer(sheetData) {
 
   // ---- SHEET 1: Summary & Advances ----
   const ws1 = wb.addWorksheet('Summary_and_Advances');
-  ws1.addRow([`SITE ATTENDANCE SHEET & ADVANCES — ${site.name.toUpperCase()}`]).font = { bold: true, size: 13 };
+  ws1.addRow([`SITE ATTENDANCE SHEET & ADVANCES — ${site.name.toUpperCase()} (${site.state || 'Selangor'})`]).font = { bold: true, size: 13 };
   ws1.addRow([`Period: ${sDate} to ${eDate} | Pattern: ${site.working_days_pattern} (${site.working_time_start} - ${site.working_time_end}) | Unpaid Break Excluded: ${site.break_time_minutes ?? 60} mins`]).font = { italic: true, size: 10 };
   ws1.addRow([]);
 
   const s1Headers = [
-    'Emp No', 'Worker Name', 'Category', 'Days Attended', 'Days Breakdown',
+    'Site Name', 'Emp No', 'Cleaner / Worker Name', 'Category', 'Days Attended', 'Days Breakdown',
     'Total Hours Worked (Excl. Break)', 'Absent Days', 'Half Days', 'Leave Days',
     'Late (Hrs)', 'OT 1.5x (Hrs)', 'OT 2.0x (Hrs)', 'Total OT (Hrs)', 'Advance Requested (RM)'
   ];
@@ -392,8 +392,9 @@ async function buildAccountsExcelBuffer(sheetData) {
   headerRow1.font = { bold: true, color: { argb: 'FFFFFFFF' } };
   headerRow1.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1E3A8A' } };
 
-  summaries.forEach(s => {
+  summaries.forEach((s, idx) => {
     const row = ws1.addRow([
+      site.name,
       String(s.employee_code || ''),
       s.worker_name,
       s.worker_type,
@@ -409,28 +410,35 @@ async function buildAccountsExcelBuffer(sheetData) {
       s.total_ot_hours,
       s.advance_total_rm
     ]);
-    row.getCell(1).numFmt = '@';
-    row.getCell(6).numFmt = '0.00';
-    row.getCell(10).numFmt = '0.00';
+    row.getCell(2).numFmt = '@';
+    row.getCell(7).numFmt = '0.00';
     row.getCell(11).numFmt = '0.00';
     row.getCell(12).numFmt = '0.00';
     row.getCell(13).numFmt = '0.00';
-    row.getCell(14).numFmt = '#,##0.00';
+    row.getCell(14).numFmt = '0.00';
+    row.getCell(15).numFmt = '#,##0.00';
+    if (idx % 2 === 1) {
+      row.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF8FAFC' } };
+    }
   });
 
+  const lastDataRow1 = 4 + summaries.length;
+  ws1.autoFilter = { from: 'A4', to: `O${Math.max(4, lastDataRow1)}` };
+  ws1.views = [{ state: 'frozen', ySplit: 4 }];
+
   const totRow1 = ws1.addRow([
-    'TOTAL', `${summaries.length} Worker(s)`, '', totals.total_attended_days, '',
+    site.name, 'TOTAL', `${summaries.length} Worker(s)`, '', totals.total_attended_days, '',
     totals.total_net_hours, totals.total_absent_days, totals.total_half_days, totals.total_leave_days,
     totals.total_late_hours, totals.total_ot_15_hours, totals.total_ot_20_hours, totals.total_ot_hours,
     totals.total_advance_rm
   ]);
   totRow1.font = { bold: true };
   totRow1.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFEF3C7' } };
-  totRow1.getCell(6).numFmt = '0.00';
-  totRow1.getCell(14).numFmt = '#,##0.00';
+  totRow1.getCell(7).numFmt = '0.00';
+  totRow1.getCell(15).numFmt = '#,##0.00';
 
   ws1.columns = [
-    { width: 14 }, { width: 24 }, { width: 16 }, { width: 14 }, { width: 26 },
+    { width: 22 }, { width: 13 }, { width: 24 }, { width: 16 }, { width: 14 }, { width: 26 },
     { width: 26 }, { width: 12 }, { width: 11 }, { width: 11 },
     { width: 11 }, { width: 13 }, { width: 13 }, { width: 13 }, { width: 22 }
   ];
@@ -441,7 +449,7 @@ async function buildAccountsExcelBuffer(sheetData) {
   ws2.addRow([]);
 
   const s2Headers = [
-    'Date', 'Day Type', 'Emp No', 'Worker Name', 'Category', 'Status',
+    'Site Name', 'Emp No', 'Cleaner / Worker Name', 'Category', 'Date', 'Day Type', 'Status',
     'Time In', 'Time Out', 'Break Excluded (Min)', 'Hours Worked (Excl. Break)',
     'Late (Hrs)', 'OT (Hrs)', 'Source', 'Remarks'
   ];
@@ -449,14 +457,23 @@ async function buildAccountsExcelBuffer(sheetData) {
   headerRow2.font = { bold: true, color: { argb: 'FFFFFFFF' } };
   headerRow2.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF0369A1' } };
 
-  records.forEach(r => {
+  // Sort cleanly by Cleaner Name -> Date so records are grouped per cleaner, never lumped
+  const sortedRecords = [...records].sort((a, b) => {
+    const wa = (wMap[a.worker_id]?.name || '').toLowerCase();
+    const wbName = (wMap[b.worker_id]?.name || '').toLowerCase();
+    if (wa !== wbName) return wa.localeCompare(wbName);
+    return String(a.attendance_date).localeCompare(String(b.attendance_date));
+  });
+
+  sortedRecords.forEach((r, idx) => {
     const w = wMap[r.worker_id] || { name: `Worker #${r.worker_id}`, employee_code: '', worker_type: 'Cleaner' };
     const row = ws2.addRow([
-      r.attendance_date,
-      r.day_type,
+      site.name,
       String(w.employee_code || ''),
       w.name,
       w.worker_type,
+      r.attendance_date,
+      r.day_type,
       r.status,
       r.in_time || '',
       r.out_time || (r.missing_out ? 'MISSING OUT' : ''),
@@ -467,22 +484,29 @@ async function buildAccountsExcelBuffer(sheetData) {
       r.source || 'manual',
       r.remarks || ''
     ]);
-    row.getCell(3).numFmt = '@';
-    row.getCell(10).numFmt = '0.00';
+    row.getCell(2).numFmt = '@';
     row.getCell(11).numFmt = '0.00';
     row.getCell(12).numFmt = '0.00';
+    row.getCell(13).numFmt = '0.00';
+    if (idx % 2 === 1) {
+      row.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF8FAFC' } };
+    }
   });
 
+  const lastDataRow2 = 3 + sortedRecords.length;
+  ws2.autoFilter = { from: 'A3', to: `O${Math.max(3, lastDataRow2)}` };
+  ws2.views = [{ state: 'frozen', ySplit: 3 }];
+
   const totRow2 = ws2.addRow([
-    'TOTAL', '', '', `${records.length} Daily Record(s)`, '', '', '', '', '',
+    site.name, 'TOTAL', `${sortedRecords.length} Daily Record(s)`, '', '', '', '', '', '', '',
     totals.total_net_hours, totals.total_late_hours, totals.total_ot_hours, '', ''
   ]);
   totRow2.font = { bold: true };
   totRow2.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFE0F2FE' } };
-  totRow2.getCell(10).numFmt = '0.00';
+  totRow2.getCell(11).numFmt = '0.00';
 
   ws2.columns = [
-    { width: 13 }, { width: 11 }, { width: 13 }, { width: 22 }, { width: 15 }, { width: 12 },
+    { width: 22 }, { width: 13 }, { width: 24 }, { width: 15 }, { width: 13 }, { width: 11 }, { width: 12 },
     { width: 10 }, { width: 13 }, { width: 20 }, { width: 24 },
     { width: 11 }, { width: 11 }, { width: 14 }, { width: 28 }
   ];
@@ -492,30 +516,45 @@ async function buildAccountsExcelBuffer(sheetData) {
   ws3.addRow([`CLEANER ADVANCE REQUESTS (RM) — ${site.name.toUpperCase()} (${sDate} to ${eDate})`]).font = { bold: true, size: 12 };
   ws3.addRow([]);
 
-  const headerRow3 = ws3.addRow(['Request Date', 'Emp No', 'Worker Name', 'Category', 'Advance Amount (RM)', 'Remarks']);
+  const headerRow3 = ws3.addRow(['Site Name', 'Emp No', 'Cleaner / Worker Name', 'Category', 'Request Date', 'Advance Amount (RM)', 'Remarks']);
   headerRow3.font = { bold: true, color: { argb: 'FFFFFFFF' } };
   headerRow3.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFB45309' } };
 
-  advances.forEach(a => {
+  const sortedAdvances = [...advances].sort((a, b) => {
+    const na = String(a.worker_name || '').toLowerCase();
+    const nb = String(b.worker_name || '').toLowerCase();
+    if (na !== nb) return na.localeCompare(nb);
+    return String(a.request_date).localeCompare(String(b.request_date));
+  });
+
+  sortedAdvances.forEach((a, idx) => {
     const row = ws3.addRow([
-      a.request_date,
+      site.name,
       String(a.employee_code || ''),
       a.worker_name,
       a.worker_type,
+      a.request_date,
       a.amount,
       a.remarks || ''
     ]);
     row.getCell(2).numFmt = '@';
-    row.getCell(5).numFmt = '#,##0.00';
+    row.getCell(6).numFmt = '#,##0.00';
+    if (idx % 2 === 1) {
+      row.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFFFBEB' } };
+    }
   });
 
-  const totRow3 = ws3.addRow(['TOTAL', '', `${advances.length} Request(s)`, '', totals.total_advance_rm, '']);
+  const lastDataRow3 = 3 + sortedAdvances.length;
+  ws3.autoFilter = { from: 'A3', to: `G${Math.max(3, lastDataRow3)}` };
+  ws3.views = [{ state: 'frozen', ySplit: 3 }];
+
+  const totRow3 = ws3.addRow([site.name, 'TOTAL', `${sortedAdvances.length} Request(s)`, '', '', totals.total_advance_rm, '']);
   totRow3.font = { bold: true };
   totRow3.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFEF3C7' } };
-  totRow3.getCell(5).numFmt = '#,##0.00';
+  totRow3.getCell(6).numFmt = '#,##0.00';
 
   ws3.columns = [
-    { width: 14 }, { width: 13 }, { width: 24 }, { width: 16 }, { width: 22 }, { width: 32 }
+    { width: 22 }, { width: 13 }, { width: 24 }, { width: 16 }, { width: 14 }, { width: 22 }, { width: 32 }
   ];
 
   return wb.xlsx.writeBuffer();
@@ -1789,9 +1828,27 @@ router.get('/api/operations/storage-stats', async function (_req, res) {
 });
 
 // ==========================================
-// 90-DAY CLOCK-IN / CLOCK-OUT ARCHIVE & SAFE WIPE (ANTI-BLOAT)
+// 90-DAY CYCLE ARCHIVE (CLOCK-IN/OUT + ADVANCES) & STRICT DAY 1-90 SAFE WIPE
+// Holds data until OPS downloads Excel archive; wipes ONLY Day 1..90 (NEVER Day 91+!)
 // ==========================================
 const CLOCKIN_ARCHIVE_DAYS = Math.max(1, parseInt(process.env.CLOCKIN_ARCHIVE_DAYS || '90', 10));
+
+function addDaysYmd(ymd, deltaDays) {
+  const [y, m, d] = String(ymd).substring(0, 10).split('-').map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d + deltaDays));
+  const yy = dt.getUTCFullYear();
+  const mm = String(dt.getUTCMonth() + 1).padStart(2, '0');
+  const dd = String(dt.getUTCDate()).padStart(2, '0');
+  return `${yy}-${mm}-${dd}`;
+}
+
+function diffDaysYmd(ymdA, ymdB) {
+  const [ya, ma, da] = String(ymdA).substring(0, 10).split('-').map(Number);
+  const [yb, mb, db] = String(ymdB).substring(0, 10).split('-').map(Number);
+  const ta = Date.UTC(ya, ma - 1, da);
+  const tb = Date.UTC(yb, mb - 1, db);
+  return Math.floor((ta - tb) / (24 * 60 * 60 * 1000));
+}
 
 async function getAppConfigMap(keys) {
   const res = await pool.query('SELECT key, value FROM app_config WHERE key = ANY($1::text[])', [keys]);
@@ -1809,76 +1866,142 @@ async function setAppConfig(key, value) {
   );
 }
 
-// Check 90-day archive status & whether OPS should be prompted to download and wipe
+async function deleteAppConfig(keys) {
+  await pool.query('DELETE FROM app_config WHERE key = ANY($1::text[])', [keys]);
+}
+
+async function computeArchiveCycleState() {
+  const [dbSizeRes, dateBoundsRes, cfg] = await Promise.all([
+    pool.query(`
+      SELECT pg_size_pretty(pg_database_size(current_database())) AS db_size_pretty,
+             pg_database_size(current_database()) AS db_size_bytes,
+             (NOW() AT TIME ZONE 'Asia/Kuala_Lumpur')::date::text AS today_myt
+    `),
+    pool.query(`
+      SELECT
+        (SELECT COUNT(*)::int FROM checkins) AS total_checkins,
+        (SELECT MIN((created_at AT TIME ZONE 'Asia/Kuala_Lumpur')::date)::text FROM checkins) AS oldest_checkin_date,
+        (SELECT MAX((created_at AT TIME ZONE 'Asia/Kuala_Lumpur')::date)::text FROM checkins) AS newest_checkin_date,
+        (SELECT COUNT(*)::int FROM worker_advances) AS total_advances,
+        (SELECT COALESCE(SUM(amount), 0)::float8 FROM worker_advances) AS total_advances_rm,
+        (SELECT MIN(request_date)::text FROM worker_advances) AS oldest_advance_date
+    `),
+    getAppConfigMap([
+      'archive_cycle_start_date',
+      'last_clockin_archive_download_at',
+      'last_clockin_wipe_at',
+      'last_clockin_wipe_count',
+      'last_advances_wipe_count'
+    ])
+  ]);
+
+  const todayMyt = dbSizeRes.rows[0].today_myt;
+  const bounds = dateBoundsRes.rows[0];
+
+  // Determine exact 90-day cycle start date:
+  // Priority: stored cycle start date -> earliest data date -> today
+  let cycleStart = cfg.archive_cycle_start_date;
+  if (!cycleStart || !isValidYmd(cycleStart)) {
+    const candidates = [bounds.oldest_checkin_date, bounds.oldest_advance_date].filter(Boolean).sort();
+    cycleStart = candidates[0] || todayMyt;
+  }
+
+  // Exact 90-day window inclusive: Day 1 (cycleStart) through Day 90 (cycleStart + 89 days)
+  // Day 91 (cycleStart + 90 days) and onwards are NEVER touched by the 90-day wipe!
+  const cycleEnd = addDaysYmd(cycleStart, CLOCKIN_ARCHIVE_DAYS - 1);
+  const day91Date = addDaysYmd(cycleStart, CLOCKIN_ARCHIVE_DAYS);
+  const daysElapsed = Math.max(1, diffDaysYmd(todayMyt, cycleStart) + 1);
+  const cycleCompleted = todayMyt >= day91Date; // True starting Day 91 onwards
+  const daysRemaining = cycleCompleted ? 0 : Math.max(0, CLOCKIN_ARCHIVE_DAYS - daysElapsed);
+
+  const [cycleCheckinsRes, cycleAdvRes] = await Promise.all([
+    pool.query(
+      `SELECT
+         COUNT(*) FILTER (WHERE (created_at AT TIME ZONE 'Asia/Kuala_Lumpur')::date <= $1::date)::int AS cycle_checkins_count,
+         COUNT(*) FILTER (WHERE (created_at AT TIME ZONE 'Asia/Kuala_Lumpur')::date > $1::date)::int AS protected_day91_checkins_count
+       FROM checkins`,
+      [cycleEnd]
+    ),
+    pool.query(
+      `SELECT
+         COUNT(*) FILTER (WHERE request_date <= $1::date)::int AS cycle_advances_count,
+         COALESCE(SUM(amount) FILTER (WHERE request_date <= $1::date), 0)::float8 AS cycle_advances_rm,
+         COUNT(*) FILTER (WHERE request_date > $1::date)::int AS protected_day91_advances_count
+       FROM worker_advances`,
+      [cycleEnd]
+    )
+  ]);
+
+  const cc = cycleCheckinsRes.rows[0];
+  const ca = cycleAdvRes.rows[0];
+
+  const dbBytes = Number(dbSizeRes.rows[0].db_size_bytes || 0);
+  const dbMb = Number((dbBytes / (1024 * 1024)).toFixed(2));
+  const lastDownloadAt = cfg.last_clockin_archive_download_at || null;
+  const downloadRecent = lastDownloadAt
+    ? (Date.now() - new Date(lastDownloadAt).getTime()) < 24 * 60 * 60 * 1000
+    : false;
+
+  return {
+    archive_days: CLOCKIN_ARCHIVE_DAYS,
+    today_myt: todayMyt,
+    cycle_start: cycleStart,
+    cycle_end: cycleEnd,
+    day91_date: day91Date,
+    days_elapsed: daysElapsed,
+    days_remaining: daysRemaining,
+    cycle_completed: cycleCompleted,
+    db_size_pretty: dbSizeRes.rows[0].db_size_pretty,
+    db_size_bytes: dbBytes,
+    db_size_mb: dbMb,
+    total_checkins: bounds.total_checkins,
+    total_advances: bounds.total_advances,
+    total_advances_rm: Number(Number(bounds.total_advances_rm || 0).toFixed(2)),
+    cycle_checkins_count: cc.cycle_checkins_count,
+    cycle_advances_count: ca.cycle_advances_count,
+    cycle_advances_rm: Number(Number(ca.cycle_advances_rm || 0).toFixed(2)),
+    protected_day91_checkins_count: cc.protected_day91_checkins_count,
+    protected_day91_advances_count: ca.protected_day91_advances_count,
+    // Keep legacy fields for backwards compatibility
+    old_checkins_count: cycleCompleted ? cc.cycle_checkins_count : 0,
+    oldest_checkin_date: bounds.oldest_checkin_date || null,
+    newest_checkin_date: bounds.newest_checkin_date || null,
+    cutoff_date: cycleEnd,
+    needs_archive_action: cycleCompleted,
+    last_downloaded_at: lastDownloadAt,
+    download_verified_recently: downloadRecent,
+    last_wiped_at: cfg.last_clockin_wipe_at || null,
+    last_wiped_count: cfg.last_clockin_wipe_count ? Number(cfg.last_clockin_wipe_count) : 0,
+    last_advances_wiped_count: cfg.last_advances_wipe_count ? Number(cfg.last_advances_wipe_count) : 0
+  };
+}
+
+// Check 90-day cycle archive status (Clock-In/Out + Advances + Day 1..90 countdown)
 router.get('/api/operations/archive/status', async function (_req, res) {
   try {
-    const [dbSizeRes, statsRes, cfg] = await Promise.all([
-      pool.query(`
-        SELECT pg_size_pretty(pg_database_size(current_database())) AS db_size_pretty,
-               pg_database_size(current_database()) AS db_size_bytes
-      `),
-      pool.query(
-        `SELECT
-           COUNT(*)::int AS total_checkins,
-           COUNT(*) FILTER (WHERE created_at < NOW() - ($1::text || ' days')::interval)::int AS old_checkins_count,
-           COUNT(photo_data) FILTER (WHERE created_at < NOW() - ($1::text || ' days')::interval)::int AS old_selfies_count,
-           MIN(created_at AT TIME ZONE 'Asia/Kuala_Lumpur')::date::text AS oldest_checkin_date,
-           MAX(created_at AT TIME ZONE 'Asia/Kuala_Lumpur')::date::text AS newest_checkin_date,
-           (NOW() AT TIME ZONE 'Asia/Kuala_Lumpur' - ($1::text || ' days')::interval)::date::text AS cutoff_date
-         FROM checkins`,
-        [String(CLOCKIN_ARCHIVE_DAYS)]
-      ),
-      getAppConfigMap([
-        'last_clockin_archive_download_at',
-        'last_clockin_wipe_at',
-        'last_clockin_wipe_count'
-      ])
-    ]);
-
-    const s = statsRes.rows[0];
-    const dbBytes = Number(dbSizeRes.rows[0].db_size_bytes || 0);
-    const dbMb = Number((dbBytes / (1024 * 1024)).toFixed(2));
-    const lastDownloadAt = cfg.last_clockin_archive_download_at || null;
-    const downloadRecent = lastDownloadAt
-      ? (Date.now() - new Date(lastDownloadAt).getTime()) < 24 * 60 * 60 * 1000
-      : false;
-
-    return res.json({
-      archive_days: CLOCKIN_ARCHIVE_DAYS,
-      db_size_pretty: dbSizeRes.rows[0].db_size_pretty,
-      db_size_bytes: dbBytes,
-      db_size_mb: dbMb,
-      total_checkins: s.total_checkins,
-      old_checkins_count: s.old_checkins_count,
-      old_selfies_count: s.old_selfies_count,
-      oldest_checkin_date: s.oldest_checkin_date || null,
-      newest_checkin_date: s.newest_checkin_date || null,
-      cutoff_date: s.cutoff_date,
-      needs_archive_action: s.old_checkins_count > 0,
-      last_downloaded_at: lastDownloadAt,
-      download_verified_recently: downloadRecent,
-      last_wiped_at: cfg.last_clockin_wipe_at || null,
-      last_wiped_count: cfg.last_clockin_wipe_count ? Number(cfg.last_clockin_wipe_count) : 0
-    });
+    const status = await computeArchiveCycleState();
+    return res.json(status);
   } catch (err) {
     console.error('Error in /api/operations/archive/status', err);
     return res.status(500).json({ error: err.message });
   }
 });
 
-// Download Overall Clock-In & Clock-Out Excel (.xlsx) for ALL employees across ALL sites (JUST Clock-In & Out)
+// Download Overall Archive Excel (.xlsx) with BOTH Clock-In/Out AND Advances + Site & Cleaner Filters
 router.get('/api/operations/archive/download-clockin-excel', async function (req, res) {
   try {
-    const scope = req.query.scope === 'older_than_90' ? 'older_than_90' : 'all';
+    const scope = (req.query.scope === 'cycle_90' || req.query.scope === 'older_than_90') ? 'cycle_90' : 'all';
+    const cycleState = await computeArchiveCycleState();
 
-    let query = `
+    // 1. Query Clock-In & Clock-Out sorted cleanly by Site Name -> Cleaner Name -> Date -> Time
+    let ciQuery = `
       SELECT
-        TO_CHAR(ci.created_at AT TIME ZONE 'Asia/Kuala_Lumpur', 'YYYY-MM-DD') AS clock_date,
-        TO_CHAR(ci.created_at AT TIME ZONE 'Asia/Kuala_Lumpur', 'HH24:MI:SS') AS clock_time,
         s.name AS site_name,
         COALESCE(cl.employee_code, '') AS employee_code,
         cl.name AS employee_name,
         COALESCE(cl.worker_type, 'Cleaner') AS worker_type,
+        TO_CHAR(ci.created_at AT TIME ZONE 'Asia/Kuala_Lumpur', 'YYYY-MM-DD') AS clock_date,
+        TO_CHAR(ci.created_at AT TIME ZONE 'Asia/Kuala_Lumpur', 'HH24:MI:SS') AS clock_time,
         CASE WHEN ci.action_type = 'time_out' THEN 'TIME OUT' ELSE 'TIME IN' END AS clock_action,
         ci.status AS approval_status,
         COALESCE(s.pic_name, p.name, '') AS pic_name,
@@ -1888,63 +2011,148 @@ router.get('/api/operations/archive/download-clockin-excel', async function (req
       JOIN sites s ON s.id = ci.site_id
       LEFT JOIN pics p ON p.id = ci.pic_id
     `;
-    const params = [];
-    if (scope === 'older_than_90') {
-      params.push(String(CLOCKIN_ARCHIVE_DAYS));
-      query += ` WHERE ci.created_at < NOW() - ($1::text || ' days')::interval`;
+    const ciParams = [];
+    if (scope === 'cycle_90') {
+      ciParams.push(cycleState.cycle_end);
+      ciQuery += ` WHERE (ci.created_at AT TIME ZONE 'Asia/Kuala_Lumpur')::date <= $1::date`;
     }
-    query += ` ORDER BY ci.created_at ASC, ci.id ASC`;
+    ciQuery += ` ORDER BY s.name ASC, cl.name ASC, ci.created_at ASC, ci.id ASC`;
 
-    const { rows } = await pool.query(query, params);
+    // 2. Query Cleaner Advances sorted cleanly by Site Name -> Cleaner Name -> Date
+    let advQuery = `
+      SELECT
+        s.name AS site_name,
+        COALESCE(cl.employee_code, '') AS employee_code,
+        cl.name AS employee_name,
+        COALESCE(cl.worker_type, 'Cleaner') AS worker_type,
+        a.request_date::text AS request_date,
+        a.amount::float8 AS amount,
+        COALESCE(a.remarks, '') AS remarks
+      FROM worker_advances a
+      JOIN cleaners cl ON cl.id = a.worker_id
+      JOIN sites s ON s.id = a.site_id
+    `;
+    const advParams = [];
+    if (scope === 'cycle_90') {
+      advParams.push(cycleState.cycle_end);
+      advQuery += ` WHERE a.request_date <= $1::date`;
+    }
+    advQuery += ` ORDER BY s.name ASC, cl.name ASC, a.request_date ASC, a.id ASC`;
+
+    const [ciRes, advRes] = await Promise.all([
+      pool.query(ciQuery, ciParams),
+      pool.query(advQuery, advParams)
+    ]);
 
     const wb = new ExcelJS.Workbook();
-    wb.creator = 'OPS Attendance System — Clock-In/Out Archive';
+    wb.creator = 'OPS Attendance System — 90-Day Archive';
     wb.created = new Date();
 
-    const ws = wb.addWorksheet('Overall_Clock_In_Out');
-    const headers = [
-      'Date',
-      'Time (MYT)',
+    // ---- SHEET 1: Clock_In_Out (with Site Name & Cleaner Name AutoFilters + Frozen Header) ----
+    const ws1 = wb.addWorksheet('Clock_In_Out');
+    const ciHeaders = [
       'Site Name',
       'Emp No',
-      'Employee Name',
+      'Cleaner / Employee Name',
       'Category',
+      'Date',
+      'Time (MYT)',
       'Clock Action',
       'Approval Status',
       'PIC Name',
       'Remark'
     ];
-    const hRow = ws.addRow(headers);
-    hRow.font = { bold: true, color: { argb: 'FFFFFFFF' } };
-    hRow.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1E3A8A' } };
+    const hRow1 = ws1.addRow(ciHeaders);
+    hRow1.font = { bold: true, color: { argb: 'FFFFFFFF' } };
+    hRow1.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1E3A8A' } };
 
-    rows.forEach(r => {
-      const row = ws.addRow([
-        r.clock_date,
-        r.clock_time,
+    ciRes.rows.forEach((r, idx) => {
+      const row = ws1.addRow([
         r.site_name,
         String(r.employee_code || ''),
         r.employee_name,
         r.worker_type,
+        r.clock_date,
+        r.clock_time,
         r.clock_action,
         r.approval_status,
         r.pic_name,
         r.remark
       ]);
-      row.getCell(4).numFmt = '@';
+      row.getCell(2).numFmt = '@';
+      if (idx % 2 === 1) {
+        row.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF8FAFC' } };
+      }
     });
 
-    ws.columns = [
-      { width: 13 }, { width: 12 }, { width: 22 }, { width: 13 }, { width: 24 },
-      { width: 16 }, { width: 13 }, { width: 15 }, { width: 18 }, { width: 30 }
+    const ciLastRow = Math.max(1, 1 + ciRes.rows.length);
+    ws1.autoFilter = { from: 'A1', to: `J${ciLastRow}` };
+    ws1.views = [{ state: 'frozen', ySplit: 1 }];
+    ws1.columns = [
+      { width: 22 }, { width: 13 }, { width: 24 }, { width: 16 }, { width: 13 },
+      { width: 12 }, { width: 13 }, { width: 15 }, { width: 18 }, { width: 30 }
+    ];
+
+    // ---- SHEET 2: Advance_Requests_RM (with Site Name & Cleaner Name AutoFilters + Frozen Header) ----
+    const ws2 = wb.addWorksheet('Advance_Requests_RM');
+    const advHeaders = [
+      'Site Name',
+      'Emp No',
+      'Cleaner / Employee Name',
+      'Category',
+      'Request Date',
+      'Advance Amount (RM)',
+      'Remarks'
+    ];
+    const hRow2 = ws2.addRow(advHeaders);
+    hRow2.font = { bold: true, color: { argb: 'FFFFFFFF' } };
+    hRow2.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFB45309' } };
+
+    let totalAdvRm = 0;
+    advRes.rows.forEach((a, idx) => {
+      const amt = Number(Number(a.amount || 0).toFixed(2));
+      totalAdvRm += amt;
+      const row = ws2.addRow([
+        a.site_name,
+        String(a.employee_code || ''),
+        a.employee_name,
+        a.worker_type,
+        a.request_date.substring(0, 10),
+        amt,
+        a.remarks
+      ]);
+      row.getCell(2).numFmt = '@';
+      row.getCell(6).numFmt = '#,##0.00';
+      if (idx % 2 === 1) {
+        row.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFFFBEB' } };
+      }
+    });
+
+    const advLastDataRow = Math.max(1, 1 + advRes.rows.length);
+    ws2.autoFilter = { from: 'A1', to: `G${advLastDataRow}` };
+    ws2.views = [{ state: 'frozen', ySplit: 1 }];
+
+    // Add summary total row below filter range when rows exist
+    if (advRes.rows.length > 0) {
+      const totRow = ws2.addRow([
+        'TOTAL', '', `${advRes.rows.length} Advance Request(s)`, '', '', Number(totalAdvRm.toFixed(2)), ''
+      ]);
+      totRow.font = { bold: true };
+      totRow.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFEF3C7' } };
+      totRow.getCell(6).numFmt = '#,##0.00';
+    }
+
+    ws2.columns = [
+      { width: 22 }, { width: 13 }, { width: 24 }, { width: 16 }, { width: 14 }, { width: 22 }, { width: 32 }
     ];
 
     // Record download timestamp in app_config so backend verifies archive was downloaded before wipe
     await setAppConfig('last_clockin_archive_download_at', new Date().toISOString());
 
-    const todayStr = new Date().toISOString().substring(0, 10);
-    const scopeTag = scope === 'older_than_90' ? `OlderThan${CLOCKIN_ARCHIVE_DAYS}Days` : 'AllEmployees';
-    const filename = `Overall_Clock_In_Out_${scopeTag}_${todayStr}.xlsx`;
+    const scopeTag = scope === 'cycle_90'
+      ? `90DayCycle_${cycleState.cycle_start}_to_${cycleState.cycle_end}`
+      : `AllRecords_${cycleState.today_myt}`;
+    const filename = `ClockInOut_and_Advances_${scopeTag}.xlsx`;
     const buffer = await wb.xlsx.writeBuffer();
 
     res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
@@ -1952,56 +2160,110 @@ router.get('/api/operations/archive/download-clockin-excel', async function (req
     return res.send(Buffer.from(buffer));
   } catch (err) {
     console.error('Error in /api/operations/archive/download-clockin-excel', err);
-    return res.status(500).json({ error: 'Failed to generate Clock-In/Out archive: ' + err.message });
+    return res.status(500).json({ error: 'Failed to generate Clock-In/Out & Advances archive: ' + err.message });
   }
 });
 
-// Safely wipe ONLY Clock-In & Clock-Out records older than 90 days (requires recent Excel archive download first)
+// Safely wipe Clock-In/Out + Advances:
+// - mode = 'cycle_90' (default): Deletes ONLY Day 1..90 (<= cycle_end), NEVER Day 91+, advances cycle to Day 91!
+// - mode = 'reset_all_and_start_90': Wipes current test Clock-In/Out + Advances and starts Day 1 of 90 today!
 router.post('/api/operations/archive/wipe-old-clockins', async function (req, res) {
+  const client = await pool.connect();
   try {
-    const { confirm } = req.body || {};
+    const { confirm, mode } = req.body || {};
+    const wipeMode = mode === 'reset_all_and_start_90' ? 'reset_all_and_start_90' : 'cycle_90';
+
     if (confirm !== true) {
-      return res.status(400).json({ error: 'Explicit confirmation is required before wiping old clock-in/out records.' });
+      return res.status(400).json({ error: 'Explicit confirmation is required before wiping data.' });
     }
 
-    // Safety Guardrail: Ensure OPS downloaded the Overall Clock-In & Out Excel archive within last 24 hours
-    const cfg = await getAppConfigMap(['last_clockin_archive_download_at']);
-    const lastDownloadAt = cfg.last_clockin_archive_download_at;
-    const isRecentDownload = lastDownloadAt && (Date.now() - new Date(lastDownloadAt).getTime()) < 24 * 60 * 60 * 1000;
-    if (!isRecentDownload) {
+    const state = await computeArchiveCycleState();
+
+    // Safety Guardrail: Must download Excel archive within last 24 hours BEFORE wiping
+    if (!state.download_verified_recently) {
       return res.status(400).json({
-        error: 'Safety Lock: Please download the Overall Clock-In & Out Excel archive FIRST before wiping data.'
+        error: 'Safety Lock: Please download the Clock-In/Out & Advances Excel archive FIRST before wiping data.'
       });
     }
 
-    // Delete ONLY checkins older than 90 days — NEVER touches sites, workers, PICs, holidays, daily_attendance, or advances!
-    const delRes = await pool.query(
-      `DELETE FROM checkins
-       WHERE created_at < NOW() - ($1::text || ' days')::interval`,
-      [String(CLOCKIN_ARCHIVE_DAYS)]
+    if (wipeMode === 'cycle_90' && !state.cycle_completed) {
+      return res.status(400).json({
+        error: `Current 90-day cycle (${state.cycle_start} to ${state.cycle_end}) is on Day ${state.days_elapsed} of ${state.archive_days}. Data is held until Day 90 completes (or use "Reset & Start Fresh 90-Day Count" to wipe current test data).`
+      });
+    }
+
+    await client.query('BEGIN');
+
+    let deletedCheckins = 0;
+    let deletedAdvances = 0;
+    let nextCycleStart = state.day91_date;
+
+    if (wipeMode === 'reset_all_and_start_90') {
+      // Wipe all current test clock-in/out & advances and start a brand-new Day 1 of 90 today
+      const delCi = await client.query('DELETE FROM checkins');
+      const delAdv = await client.query('DELETE FROM worker_advances');
+      deletedCheckins = delCi.rowCount || 0;
+      deletedAdvances = delAdv.rowCount || 0;
+      nextCycleStart = state.today_myt;
+    } else {
+      // STRICT 90-DAY BOUNDARY: Delete ONLY records on or before cycle_end (Day 1..90).
+      // Day 91 (day91_date) and onwards are 100% PROTECTED and untouched!
+      const delCi = await client.query(
+        `DELETE FROM checkins
+         WHERE (created_at AT TIME ZONE 'Asia/Kuala_Lumpur')::date <= $1::date`,
+        [state.cycle_end]
+      );
+      const delAdv = await client.query(
+        `DELETE FROM worker_advances
+         WHERE request_date <= $1::date`,
+        [state.cycle_end]
+      );
+      deletedCheckins = delCi.rowCount || 0;
+      deletedAdvances = delAdv.rowCount || 0;
+      nextCycleStart = state.day91_date;
+    }
+
+    // Advance cycle_start_date to Day 91 (or today for fresh reset) & reset download lock for next cycle
+    const nowIso = new Date().toISOString();
+    await client.query(
+      `INSERT INTO app_config (key, value) VALUES
+         ('archive_cycle_start_date', $1),
+         ('last_clockin_wipe_at', $2),
+         ('last_clockin_wipe_count', $3),
+         ('last_advances_wipe_count', $4)
+       ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`,
+      [nextCycleStart, nowIso, String(deletedCheckins), String(deletedAdvances)]
     );
+    await client.query(`DELETE FROM app_config WHERE key = 'last_clockin_archive_download_at'`);
 
-    const deletedCount = delRes.rowCount || 0;
-    await setAppConfig('last_clockin_wipe_at', new Date().toISOString());
-    await setAppConfig('last_clockin_wipe_count', String(deletedCount));
+    await client.query('COMMIT');
 
-    const [dbSizeRes, remRes] = await Promise.all([
-      pool.query(`SELECT pg_size_pretty(pg_database_size(current_database())) AS db_size_pretty`),
-      pool.query(`SELECT COUNT(*)::int AS remaining_checkins FROM checkins`)
-    ]);
+    const newState = await computeArchiveCycleState();
+
+    const msg = wipeMode === 'reset_all_and_start_90'
+      ? `Clean reset complete! Wiped ${deletedCheckins} clock-in/out swipe(s) & ${deletedAdvances} advance(s). New 90-day counter started today (${newState.cycle_start} → ${newState.cycle_end}).`
+      : `Wiped ONLY 90-day cycle (${state.cycle_start} to ${state.cycle_end}): ${deletedCheckins} clock-in/out swipe(s) & ${deletedAdvances} advance(s). Day 91+ (${state.day91_date} onwards) untouched (${newState.total_checkins} swipe(s) & ${newState.total_advances} advance(s) preserved)!`;
 
     return res.json({
       success: true,
-      deleted_count: deletedCount,
-      remaining_checkins: remRes.rows[0].remaining_checkins,
-      db_size_pretty: dbSizeRes.rows[0].db_size_pretty,
-      message: deletedCount > 0
-        ? `Wiped ${deletedCount} clock-in/out record(s) older than ${CLOCKIN_ARCHIVE_DAYS} days. Sites, workers, attendance sheets & advances remain 100% intact.`
-        : `No clock-in/out records older than ${CLOCKIN_ARCHIVE_DAYS} days were found to wipe.`
+      mode: wipeMode,
+      wiped_window: wipeMode === 'cycle_90' ? { start: state.cycle_start, end: state.cycle_end } : 'all_current_test_data',
+      deleted_count: deletedCheckins,
+      deleted_checkins: deletedCheckins,
+      deleted_advances: deletedAdvances,
+      remaining_checkins: newState.total_checkins,
+      remaining_advances: newState.total_advances,
+      next_cycle_start: newState.cycle_start,
+      next_cycle_end: newState.cycle_end,
+      db_size_pretty: newState.db_size_pretty,
+      message: msg
     });
   } catch (err) {
+    await client.query('ROLLBACK').catch(() => {});
     console.error('Error in /api/operations/archive/wipe-old-clockins', err);
-    return res.status(500).json({ error: 'Failed to wipe old clock-in/out records: ' + err.message });
+    return res.status(500).json({ error: 'Failed to wipe data: ' + err.message });
+  } finally {
+    client.release();
   }
 });
 

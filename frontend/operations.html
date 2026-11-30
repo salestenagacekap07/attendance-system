@@ -1430,66 +1430,74 @@
   </div>
 
   <!-- ========================================================================= -->
-  <!-- MODAL: 90-DAY CLOCK-IN / CLOCK-OUT ARCHIVE & SAFE WIPE -->
+  <!-- MODAL: 90-DAY ARCHIVE (CLOCK-IN/OUT + ADVANCES) & STRICT DAY 1-90 WIPE -->
   <!-- ========================================================================= -->
   <div class="modal-backdrop" id="archiveModal">
-    <div class="modal-box" style="max-width: 660px;">
+    <div class="modal-box" style="max-width: 700px;">
       <div class="modal-header">
-        <h3 class="modal-title">🗄️ 90-Day Clock-In & Out Archive & Safe Wipe</h3>
+        <h3 class="modal-title">🗄️ 90-Day Archive (Clock-In/Out + Advances) & Safe Wipe</h3>
         <button type="button" class="modal-close" onclick="closeModal('archiveModal')">&times;</button>
       </div>
-      <p style="font-size:0.86rem; color:var(--muted); margin-top:-6px; margin-bottom:14px;">
-        Every 90 days, download the overall <strong>Clock-In & Clock-Out Excel</strong> for all employees across all sites, then safely wipe old raw clock-in/out swipes to prevent database bloating.
+      <p style="font-size:0.85rem; color:var(--muted); margin-top:-6px; margin-bottom:14px;">
+        Data is <strong>held safely</strong> after Day 90 until OPS downloads the Excel archive (Clock-In/Out + Advances, with <strong>Site & Cleaner filters</strong>). Wiping deletes <strong>ONLY Days 1–90</strong> — Day 91+ is never touched!
       </p>
 
+      <!-- Live 90-Day Cycle Countdown Banner -->
+      <div id="archCycleBanner" style="background:#eff6ff; border:1px solid #bfdbfe; border-radius:10px; padding:12px 14px; margin-bottom:14px; font-size:0.86rem; color:#1e3a8a;">
+        Loading 90-day cycle countdown...
+      </div>
+
       <!-- Storage Stats Grid -->
-      <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(135px, 1fr)); gap:10px; margin-bottom:16px;">
+      <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap:10px; margin-bottom:14px;">
         <div style="background:#f8fafc; border:1px solid var(--border); border-radius:8px; padding:10px 12px;">
-          <div style="font-size:0.74rem; color:var(--muted); font-weight:700; text-transform:uppercase;">DB Size</div>
-          <div id="archDbSize" style="font-size:1.25rem; font-weight:800; color:#1e3a8a; margin-top:2px;">—</div>
-        </div>
-        <div style="background:#f8fafc; border:1px solid var(--border); border-radius:8px; padding:10px 12px;">
-          <div style="font-size:0.74rem; color:var(--muted); font-weight:700; text-transform:uppercase;">Total Swipes</div>
-          <div id="archTotalCheckins" style="font-size:1.25rem; font-weight:800; color:#0f172a; margin-top:2px;">0</div>
+          <div style="font-size:0.72rem; color:var(--muted); font-weight:700; text-transform:uppercase;">DB Size</div>
+          <div id="archDbSize" style="font-size:1.2rem; font-weight:800; color:#1e3a8a; margin-top:2px;">—</div>
         </div>
         <div style="background:#fffbeb; border:1px solid #fcd34d; border-radius:8px; padding:10px 12px;">
-          <div style="font-size:0.74rem; color:#92400e; font-weight:700; text-transform:uppercase;">Older Than 90d</div>
-          <div id="archOldCheckins" style="font-size:1.25rem; font-weight:800; color:#b45309; margin-top:2px;">0</div>
+          <div style="font-size:0.72rem; color:#92400e; font-weight:700; text-transform:uppercase;">In 90d Window</div>
+          <div id="archCycleCounts" style="font-size:1rem; font-weight:800; color:#b45309; margin-top:4px;">0 swipes / 0 adv</div>
+        </div>
+        <div style="background:#f0fdf4; border:1px solid #86efac; border-radius:8px; padding:10px 12px;">
+          <div style="font-size:0.72rem; color:#166534; font-weight:700; text-transform:uppercase;">Day 91+ Protected</div>
+          <div id="archProtectedCounts" style="font-size:1rem; font-weight:800; color:#15803d; margin-top:4px;">0 swipes / 0 adv</div>
         </div>
         <div style="background:#f8fafc; border:1px solid var(--border); border-radius:8px; padding:10px 12px;">
-          <div style="font-size:0.74rem; color:var(--muted); font-weight:700; text-transform:uppercase;">Oldest Record</div>
-          <div id="archOldestDate" style="font-size:1rem; font-weight:800; color:#334155; margin-top:6px; font-family:monospace;">—</div>
+          <div style="font-size:0.72rem; color:var(--muted); font-weight:700; text-transform:uppercase;">Total Advances</div>
+          <div id="archTotalAdvances" style="font-size:1.1rem; font-weight:800; color:#b45309; margin-top:2px;">RM 0.00</div>
         </div>
       </div>
 
-      <div id="archMetaInfo" style="font-size:0.8rem; color:#475569; background:#f8fafc; border:1px solid var(--border); border-radius:8px; padding:10px 12px; margin-bottom:16px;">
-        Loading archive status...
+      <div id="archMetaInfo" style="font-size:0.79rem; color:#475569; background:#f8fafc; border:1px solid var(--border); border-radius:8px; padding:9px 12px; margin-bottom:14px;">
+        Loading archive metadata...
       </div>
 
-      <!-- STEP 1: Download Overall Clock-In & Out Excel -->
+      <!-- STEP 1: Download Archive Excel (Clock-In/Out + Advances with Site & Cleaner Filters) -->
       <div style="background:#eff6ff; border:1px solid #bfdbfe; border-radius:10px; padding:14px; margin-bottom:14px;">
         <div style="font-weight:800; font-size:0.9rem; color:#1e40af; margin-bottom:6px;">
-          Step 1 — Download Overall Clock-In & Out Excel (All Employees — Just Clock-In & Out)
+          Step 1 — Download Archive Excel (Clock-In/Out + Advances)
         </div>
         <p style="font-size:0.8rem; color:#1e3a8a; margin:0 0 10px;">
-          Exports a clean Excel sheet with Date, Time (MYT), Site, Emp No, Employee Name, Category, <strong>TIME IN / TIME OUT</strong>, Approval Status, PIC, and Remark for all employees.
+          Includes 2 organized sheets (<strong>Clock_In_Out</strong> & <strong>Advance_Requests_RM</strong>), sorted by <strong>Site & Cleaner Name</strong> with built-in <strong>Excel Filter Dropdowns</strong> so records never look lumped together.
         </p>
         <div style="display:flex; gap:8px; flex-wrap:wrap;">
-          <button type="button" class="btn-accent" id="btnArchDownloadAll">📥 Download Overall Clock-In & Out (All Records)</button>
-          <button type="button" class="btn-secondary" id="btnArchDownloadOld" style="border-color:#1e40af; color:#1e40af; font-weight:700;">📥 Download Only &gt; 90 Days</button>
+          <button type="button" class="btn-accent" id="btnArchDownloadCycle">📥 Download 90-Day Window (Days 1–90)</button>
+          <button type="button" class="btn-secondary" id="btnArchDownloadAll" style="border-color:#1e40af; color:#1e40af; font-weight:700;">📥 Download All Records (Clock-In/Out + Advances)</button>
         </div>
       </div>
 
-      <!-- STEP 2: Safe Wipe (> 90 Days Only) -->
+      <!-- STEP 2: Safe Wipe -->
       <div style="background:#fef2f2; border:1px solid #fecaca; border-radius:10px; padding:14px; margin-bottom:16px;">
         <div style="font-weight:800; font-size:0.9rem; color:#991b1b; margin-bottom:6px;">
-          Step 2 — Wipe Raw Clock-In & Out Data Older Than 90 Days
+          Step 2 — Safe Wipe (Deletes Clock-In/Out & Advances ONLY)
         </div>
         <p style="font-size:0.8rem; color:#7f1d1d; margin:0 0 10px;">
-          <strong>Safe Wipe Guarantee:</strong> Only deletes raw mobile Clock-In & Out swipes older than 90 days. <strong>Sites, Workers, PICs, Public Holidays, Attendance Sheets & Advances are NEVER deleted.</strong><br/>
+          <strong>Safe Wipe Guarantee:</strong> Sites, Workers, PICs, Public Holidays & Attendance Sheets are <strong>NEVER deleted</strong>. After Day 90, wiping deletes <strong>strictly Days 1–90</strong> — Day 91+ stays 100% intact!<br/>
           <span id="archWipeLockHint" style="font-weight:700;">🔒 Download the Excel archive in Step 1 first to unlock Wipe.</span>
         </p>
-        <button type="button" class="btn-danger" id="btnArchWipeOld" disabled>🧹 Wipe Clock-In & Out Older Than 90 Days</button>
+        <div style="display:flex; gap:8px; flex-wrap:wrap;">
+          <button type="button" class="btn-danger" id="btnArchWipeOld" disabled>🧹 Wipe Completed 90-Day Window (Days 1–90 Only)</button>
+          <button type="button" class="btn-secondary" id="btnArchResetStart90" style="border-color:#dc2626; color:#b91c1c; font-weight:700;" disabled>🔄 Wipe Current Data & Start 90-Day Count Today</button>
+        </div>
       </div>
 
       <div style="display:flex; justify-content:flex-end;">
@@ -2834,7 +2842,7 @@
     });
 
     // ==========================================
-    // 90-DAY CLOCK-IN / CLOCK-OUT ARCHIVE & SAFE WIPE
+    // 90-DAY CYCLE ARCHIVE (CLOCK-IN/OUT + ADVANCES) & STRICT DAY 1-90 WIPE
     // ==========================================
     let currentArchiveStatus = null;
 
@@ -2848,77 +2856,103 @@
         // Update Topbar Archive button badge
         const topBtn = document.getElementById('btnTopArchive');
         if (topBtn) {
-          if (st.needs_archive_action) {
-            topBtn.innerHTML = `🗄️ 90-Day Archive <span style="background:#dc2626; color:#fff; border-radius:999px; padding:1px 7px; font-size:0.72rem; margin-left:4px;">${st.old_checkins_count}</span>`;
+          if (st.cycle_completed) {
+            topBtn.innerHTML = `🗄️ 90-Day Archive <span style="background:#dc2626; color:#fff; border-radius:999px; padding:1px 7px; font-size:0.72rem; margin-left:4px;">DUE</span>`;
             topBtn.style.borderColor = '#f59e0b';
             topBtn.style.color = '#92400e';
           } else {
-            topBtn.innerHTML = '🗄️ 90-Day Archive';
+            topBtn.innerHTML = `🗄️ 90-Day Archive <span style="background:#e0f2fe; color:#0369a1; border-radius:999px; padding:1px 7px; font-size:0.72rem; margin-left:4px;">Day ${st.days_elapsed}/${st.archive_days}</span>`;
             topBtn.style.borderColor = '';
             topBtn.style.color = '';
           }
         }
 
-        // Show/hide automatic 90-day reminder banner at top of OPS Dashboard
+        // Show/hide automatic 90-day reminder banner at top of OPS Dashboard (holds all data until downloaded!)
         const banner = document.getElementById('archive90Banner');
         const bannerText = document.getElementById('archive90BannerText');
         if (banner && bannerText) {
-          if (st.needs_archive_action) {
+          if (st.cycle_completed) {
             banner.style.display = 'flex';
             bannerText.innerHTML = `
-              <strong>⚠️ ${st.archive_days}-Day Clock-In & Out Archive Reminder:</strong>
-              You have <strong>${st.old_checkins_count} clock-in/out record(s)</strong> older than ${st.archive_days} days (before <code>${st.cutoff_date}</code>, DB size: <strong>${st.db_size_pretty}</strong>).
-              Download the Overall Clock-In & Out Excel for all employees first, then safely wipe old records to prevent bloating.
+              <strong>⚠️ 90-Day Cycle Complete (${st.cycle_start} → ${st.cycle_end}):</strong>
+              All data is safely held until you download! Download the <strong>90-Day Archive Excel</strong> (<strong>${st.cycle_checkins_count}</strong> clock-in/out swipes + <strong>${st.cycle_advances_count}</strong> advances totaling <strong>RM ${Number(st.cycle_advances_rm || 0).toFixed(2)}</strong>), then wipe <strong>ONLY Days 1–90</strong> — Day 91+ (from <code>${st.day91_date}</code>) will NOT be deleted!
             `;
           } else {
             banner.style.display = 'none';
           }
         }
 
-        // Update Archive Modal fields if present
+        // Update Archive Modal fields
         const elDb = document.getElementById('archDbSize');
         if (elDb) {
+          const cycleBanner = document.getElementById('archCycleBanner');
+          if (st.cycle_completed) {
+            cycleBanner.style.background = '#fffbeb';
+            cycleBanner.style.borderColor = '#f59e0b';
+            cycleBanner.style.color = '#92400e';
+            cycleBanner.innerHTML = `
+              <strong>🔔 90-Day Cycle Ready to Archive & Wipe:</strong>
+              <code>${st.cycle_start}</code> → <code>${st.cycle_end}</code> (Day 1 to Day 90 — <strong>Day ${st.days_elapsed} elapsed</strong>).<br/>
+              Data is being held safely. Download Step 1 first, then wipe ONLY Days 1–90 (Day 91 starting <code>${st.day91_date}</code> stays untouched!).
+            `;
+          } else {
+            cycleBanner.style.background = '#eff6ff';
+            cycleBanner.style.borderColor = '#bfdbfe';
+            cycleBanner.style.color = '#1e3a8a';
+            cycleBanner.innerHTML = `
+              <strong>📅 Active 90-Day Counter:</strong>
+              <code>${st.cycle_start}</code> → <code>${st.cycle_end}</code> |
+              <strong>Day ${st.days_elapsed} of ${st.archive_days}</strong> (<strong>${st.days_remaining} day${st.days_remaining === 1 ? '' : 's'} remaining</strong>).
+              OPS will be reminded automatically on Day 91 (<code>${st.day91_date}</code>) to download Clock-In/Out + Advances before wiping Days 1–90.
+            `;
+          }
+
           elDb.textContent = st.db_size_pretty || '—';
-          document.getElementById('archTotalCheckins').textContent = st.total_checkins ?? 0;
-          document.getElementById('archOldCheckins').textContent = st.old_checkins_count ?? 0;
-          document.getElementById('archOldestDate').textContent = st.oldest_checkin_date || 'None';
+          document.getElementById('archCycleCounts').textContent = `${st.cycle_checkins_count} swipes / ${st.cycle_advances_count} adv`;
+          document.getElementById('archProtectedCounts').textContent = `${st.protected_day91_checkins_count} swipes / ${st.protected_day91_advances_count} adv`;
+          document.getElementById('archTotalAdvances').textContent = `RM ${Number(st.total_advances_rm || 0).toFixed(2)}`;
 
           const lastDlStr = st.last_downloaded_at
             ? new Date(st.last_downloaded_at).toLocaleString('en-MY', { timeZone: 'Asia/Kuala_Lumpur' })
             : 'Never';
           const lastWipeStr = st.last_wiped_at
-            ? `${new Date(st.last_wiped_at).toLocaleString('en-MY', { timeZone: 'Asia/Kuala_Lumpur' })} (${st.last_wiped_count} wiped)`
+            ? `${new Date(st.last_wiped_at).toLocaleString('en-MY', { timeZone: 'Asia/Kuala_Lumpur' })} (${st.last_wiped_count} swipes, ${st.last_advances_wiped_count || 0} adv)`
             : 'Never';
 
           document.getElementById('archMetaInfo').innerHTML = `
-            <strong>Cutoff Date (${st.archive_days} days ago):</strong> <code>${st.cutoff_date}</code> |
+            <strong>Day 91 Protected Start:</strong> <code>${st.day91_date}</code> |
             <strong>Last Excel Archive Downloaded:</strong> ${lastDlStr} |
             <strong>Last Wipe:</strong> ${lastWipeStr}
           `;
 
-          const btnOldDl = document.getElementById('btnArchDownloadOld');
-          btnOldDl.disabled = !(st.old_checkins_count > 0);
-          btnOldDl.textContent = st.old_checkins_count > 0
-            ? `📥 Download Only > ${st.archive_days} Days (${st.old_checkins_count} rows)`
-            : `📥 Download Only > ${st.archive_days} Days (0 rows)`;
+          const btnCycleDl = document.getElementById('btnArchDownloadCycle');
+          btnCycleDl.textContent = `📥 Download 90-Day Window (${st.cycle_start} → ${st.cycle_end})`;
 
           const wipeBtn = document.getElementById('btnArchWipeOld');
+          const resetBtn = document.getElementById('btnArchResetStart90');
           const lockHint = document.getElementById('archWipeLockHint');
-          if (st.old_checkins_count === 0) {
+
+          if (!st.download_verified_recently) {
             wipeBtn.disabled = true;
-            wipeBtn.textContent = `✅ Database Clean — 0 Records Older Than ${st.archive_days} Days`;
-            lockHint.textContent = `✅ No raw clock-in/out records are older than ${st.archive_days} days yet. You will be alerted automatically once data reaches ${st.archive_days} days.`;
-            lockHint.style.color = '#166534';
-          } else if (!st.download_verified_recently) {
-            wipeBtn.disabled = true;
-            wipeBtn.textContent = `🔒 Wipe Locked — Download Step 1 Excel First`;
-            lockHint.textContent = '🔒 Safety Lock Active: Click a Download button in Step 1 first to unlock Wipe.';
+            resetBtn.disabled = true;
+            wipeBtn.textContent = `🔒 Wipe Days 1–90 Locked (Download Step 1 First)`;
+            resetBtn.textContent = `🔒 Reset & Start 90-Day Count (Download Step 1 First)`;
+            lockHint.textContent = '🔒 Safety Lock Active: Download an Excel archive in Step 1 first to unlock Wipe buttons.';
             lockHint.style.color = '#991b1b';
           } else {
-            wipeBtn.disabled = false;
-            wipeBtn.textContent = `🧹 Wipe ${st.old_checkins_count} Clock-In/Out Record(s) Older Than ${st.archive_days} Days`;
-            lockHint.textContent = '🔓 Archive downloaded & verified! You can now safely wipe records older than 90 days.';
-            lockHint.style.color = '#166534';
+            resetBtn.disabled = false;
+            resetBtn.textContent = `🔄 Wipe Current Data (${st.total_checkins} swipes, ${st.total_advances} adv) & Start Day 1 Today`;
+            if (st.cycle_completed) {
+              wipeBtn.disabled = false;
+              wipeBtn.textContent = `🧹 Wipe ONLY Days 1–90 (${st.cycle_checkins_count} swipes, ${st.cycle_advances_count} adv — Keeps Day 91+!)`;
+              lockHint.textContent = `🔓 Archive downloaded & verified! Wiping Days 1–90 will delete up to ${st.cycle_end} ONLY and preserve Day 91+ (${st.day91_date} onwards).`;
+              lockHint.style.color = '#166534';
+            } else {
+              wipeBtn.disabled = true;
+              wipeBtn.textContent = `⏳ 90-Day Wipe Unlocks on ${st.day91_date} (Day ${st.days_elapsed}/${st.archive_days})`;
+              lockHint.textContent = `🔓 Archive downloaded! You can wipe current test data & start a fresh Day 1 of 90 today using the Reset button.`;
+              lockHint.style.color = '#166534';
+            }
           }
         }
       } catch (err) {
@@ -2929,8 +2963,7 @@
     async function triggerClockinArchiveDownload(scope) {
       const url = `/api/operations/archive/download-clockin-excel?scope=${encodeURIComponent(scope)}`;
       window.location.href = url;
-      showToast('📥 Downloading Overall Clock-In & Out Excel archive...');
-      // Refresh archive status after 2.5s so Step 2 Wipe unlocks automatically
+      showToast('📥 Downloading Clock-In/Out & Advances Excel (with Site & Cleaner filters)...');
       setTimeout(() => { loadArchiveStatus(); }, 2500);
     }
 
@@ -2942,42 +2975,50 @@
       await loadArchiveStatus();
       openModal('archiveModal');
     });
-    document.getElementById('btnBannerDownloadClockin').addEventListener('click', () => triggerClockinArchiveDownload('all'));
+    document.getElementById('btnBannerDownloadClockin').addEventListener('click', () => triggerClockinArchiveDownload('cycle_90'));
+    document.getElementById('btnArchDownloadCycle').addEventListener('click', () => triggerClockinArchiveDownload('cycle_90'));
     document.getElementById('btnArchDownloadAll').addEventListener('click', () => triggerClockinArchiveDownload('all'));
-    document.getElementById('btnArchDownloadOld').addEventListener('click', () => triggerClockinArchiveDownload('older_than_90'));
 
-    document.getElementById('btnArchWipeOld').addEventListener('click', async () => {
+    async function executeSafeWipe(mode) {
       const st = currentArchiveStatus;
-      if (!st || !st.old_checkins_count) return;
-      if (!confirm(`Confirm Safe Wipe:\n\nPermanently delete ${st.old_checkins_count} raw Clock-In & Out swipe record(s) older than ${st.archive_days} days (before ${st.cutoff_date})?\n\nMake sure you have saved the downloaded Excel archive.\nSites, Workers, Attendance Sheets & Advances will NOT be touched.`)) {
-        return;
-      }
+      if (!st) return;
 
-      const btn = document.getElementById('btnArchWipeOld');
-      btn.disabled = true;
-      btn.textContent = 'Wiping old records...';
+      const confirmMsg = mode === 'reset_all_and_start_90'
+        ? `Confirm Clean Reset & Start 90-Day Counter:\n\nDelete ALL current Clock-In/Out swipes (${st.total_checkins}) and Advances (${st.total_advances}) and start Day 1 of 90 from TODAY (${st.today_myt})?\n\nMake sure you saved the downloaded Excel archive.\nSites, Workers, PICs, Public Holidays & Attendance Sheets will NOT be deleted.`
+        : `Confirm Strict 90-Day Wipe (Days 1–90 ONLY):\n\nDelete ONLY Clock-In/Out swipes (${st.cycle_checkins_count}) & Advances (${st.cycle_advances_count}) from ${st.cycle_start} to ${st.cycle_end}.\n\n✅ Day 91+ (${st.day91_date} onwards: ${st.protected_day91_checkins_count} swipes, ${st.protected_day91_advances_count} advances) will NOT be deleted!\n✅ Sites, Workers, PICs, Holidays & Attendance Sheets will NOT be deleted.`;
+
+      if (!confirm(confirmMsg)) return;
+
+      const wipeBtn = document.getElementById('btnArchWipeOld');
+      const resetBtn = document.getElementById('btnArchResetStart90');
+      wipeBtn.disabled = true;
+      resetBtn.disabled = true;
 
       try {
         const res = await fetch('/api/operations/archive/wipe-old-clockins', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ confirm: true })
+          body: JSON.stringify({ confirm: true, mode })
         });
         const data = await res.json();
         if (!res.ok) {
-          alert(data.error || 'Failed to wipe old clock-in/out records.');
+          alert(data.error || 'Failed to wipe data.');
           await loadArchiveStatus();
           return;
         }
         showToast(`🧹 ${data.message}`);
         await loadArchiveStatus();
         await loadSummary();
+        await loadAttendanceSheet(false);
         await loadLiveFeed();
       } catch (err) {
-        alert('Network error wiping old records.');
+        alert('Network error wiping data.');
         await loadArchiveStatus();
       }
-    });
+    }
+
+    document.getElementById('btnArchWipeOld').addEventListener('click', () => executeSafeWipe('cycle_90'));
+    document.getElementById('btnArchResetStart90').addEventListener('click', () => executeSafeWipe('reset_all_and_start_90'));
 
     // ==========================================
     // STATE-AWARE MALAYSIAN PUBLIC HOLIDAYS MANAGEMENT
