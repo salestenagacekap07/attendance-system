@@ -166,11 +166,12 @@ async function buildAttendanceSheetData(siteId, range) {
       [Number(siteId), startDate, endDate]
     ),
     pool.query(
-      `SELECT holiday_date::text AS holiday_date, name
+      `SELECT holiday_date::text AS holiday_date, name, state
        FROM public_holidays
        WHERE holiday_date >= $1 AND holiday_date <= $2
-       ORDER BY holiday_date ASC`,
-      [startDate, endDate]
+         AND (state = 'ALL' OR state = $3)
+       ORDER BY holiday_date ASC, state ASC`,
+      [startDate, endDate, site.state || 'Selangor']
     ),
     pool.query(
       `SELECT a.id, a.site_id, a.worker_id, a.request_date::text AS request_date,
@@ -667,7 +668,7 @@ function timeToMinutes(tStr) {
 router.get('/api/operations/sites', async function (_req, res) {
   try {
     const query = `
-      SELECT s.id, s.name, s.client_id, s.latitude, s.longitude, s.radius_meters,
+      SELECT s.id, s.name, s.state, s.client_id, s.latitude, s.longitude, s.radius_meters,
              s.pic_name, s.pic_phone, s.pic_email, s.opening_date,
              s.working_days_pattern, s.working_time_start, s.working_time_end,
              s.break_time_minutes, s.allowed_worker_types, s.landscaper_salary_type,
@@ -689,6 +690,7 @@ router.post('/api/operations/sites', async function (req, res) {
   try {
     const {
       name,
+      state = 'Selangor',
       pic_name,
       pic_phone,
       pic_email,
@@ -720,18 +722,19 @@ router.post('/api/operations/sites', async function (req, res) {
 
     const insertSql = `
       INSERT INTO sites (
-        client_id, name, latitude, longitude, radius_meters,
+        client_id, name, state, latitude, longitude, radius_meters,
         pic_name, pic_phone, pic_email, opening_date,
         working_days_pattern, working_time_start, working_time_end,
         break_time_minutes, allowed_worker_types, landscaper_salary_type
       )
-      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
+      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
       RETURNING *
     `;
 
     const { rows } = await pool.query(insertSql, [
       clientId,
       name.trim(),
+      (state && String(state).trim()) ? String(state).trim() : 'Selangor',
       Number(latitude),
       Number(longitude),
       Number(radius_meters) || 150,
@@ -739,7 +742,7 @@ router.post('/api/operations/sites', async function (req, res) {
       cleanPhone,
       pic_email.trim(),
       opening_date,
-      ['Mon-Fri', 'Mon-Sat'].includes(working_days_pattern) ? working_days_pattern : 'Mon-Fri',
+      (working_days_pattern && String(working_days_pattern).trim()) ? String(working_days_pattern).trim() : 'Mon-Fri',
       working_time_start.trim() || '09:00',
       working_time_end.trim() || '17:00',
       Number(break_time_minutes) || 60,
@@ -770,6 +773,7 @@ router.put('/api/operations/sites/:id', async function (req, res) {
     const { id } = req.params;
     const {
       name,
+      state,
       pic_name,
       pic_phone,
       pic_email,
@@ -790,25 +794,27 @@ router.put('/api/operations/sites/:id', async function (req, res) {
     const updateSql = `
       UPDATE sites
       SET name = COALESCE($1, name),
-          pic_name = COALESCE($2, pic_name),
-          pic_phone = COALESCE($3, pic_phone),
-          pic_email = COALESCE($4, pic_email),
-          opening_date = COALESCE($5, opening_date),
-          latitude = COALESCE($6, latitude),
-          longitude = COALESCE($7, longitude),
-          radius_meters = COALESCE($8, radius_meters),
-          working_days_pattern = COALESCE($9, working_days_pattern),
-          working_time_start = COALESCE($10, working_time_start),
-          working_time_end = COALESCE($11, working_time_end),
-          break_time_minutes = COALESCE($12, break_time_minutes),
-          allowed_worker_types = COALESCE($13, allowed_worker_types),
-          landscaper_salary_type = COALESCE($14, landscaper_salary_type)
-      WHERE id = $15
+          state = COALESCE($2, state),
+          pic_name = COALESCE($3, pic_name),
+          pic_phone = COALESCE($4, pic_phone),
+          pic_email = COALESCE($5, pic_email),
+          opening_date = COALESCE($6, opening_date),
+          latitude = COALESCE($7, latitude),
+          longitude = COALESCE($8, longitude),
+          radius_meters = COALESCE($9, radius_meters),
+          working_days_pattern = COALESCE($10, working_days_pattern),
+          working_time_start = COALESCE($11, working_time_start),
+          working_time_end = COALESCE($12, working_time_end),
+          break_time_minutes = COALESCE($13, break_time_minutes),
+          allowed_worker_types = COALESCE($14, allowed_worker_types),
+          landscaper_salary_type = COALESCE($15, landscaper_salary_type)
+      WHERE id = $16
       RETURNING *
     `;
 
     const { rows } = await pool.query(updateSql, [
       name ? name.trim() : null,
+      state ? String(state).trim() : null,
       pic_name ? pic_name.trim() : null,
       cleanPhone,
       pic_email ? pic_email.trim() : null,
@@ -1058,8 +1064,11 @@ async function handleGenerateAttendanceSheet(req, res) {
     const { startDate, endDate, periodLabel } = range;
 
     const phRes = await pool.query(
-      `SELECT holiday_date::text AS holiday_date FROM public_holidays WHERE holiday_date >= $1 AND holiday_date <= $2`,
-      [startDate, endDate]
+      `SELECT holiday_date::text AS holiday_date
+       FROM public_holidays
+       WHERE holiday_date >= $1 AND holiday_date <= $2
+         AND (state = 'ALL' OR state = $3)`,
+      [startDate, endDate, site.state || 'Selangor']
     );
     const phSet = new Set(phRes.rows.map(p => p.holiday_date.substring(0, 10)));
 
@@ -1226,18 +1235,31 @@ router.delete('/api/operations/advances/:id', async function (req, res) {
 });
 
 // ==========================================
-// PUBLIC HOLIDAYS MANAGEMENT (CRUD)
+// PUBLIC HOLIDAYS MANAGEMENT (STATE-AWARE CRUD)
 // ==========================================
 router.get('/api/operations/public-holidays', async function (req, res) {
   try {
-    const { year } = req.query;
-    let query = 'SELECT id, holiday_date::text AS holiday_date, name FROM public_holidays';
+    const { year, state, include_national } = req.query;
+    let query = 'SELECT id, holiday_date::text AS holiday_date, name, state FROM public_holidays WHERE 1=1';
     const params = [];
+
     if (year) {
-      query += ' WHERE holiday_date >= $1 AND holiday_date <= $2';
       params.push(`${year}-01-01`, `${year}-12-31`);
+      query += ` AND holiday_date >= $${params.length - 1} AND holiday_date <= $${params.length}`;
     }
-    query += ' ORDER BY holiday_date ASC';
+    if (state && state !== 'EVERY') {
+      if (state === 'ALL') {
+        query += ` AND state = 'ALL'`;
+      } else if (include_national === 'true') {
+        params.push(String(state).trim());
+        query += ` AND (state = 'ALL' OR state = $${params.length})`;
+      } else {
+        params.push(String(state).trim());
+        query += ` AND state = $${params.length}`;
+      }
+    }
+
+    query += ' ORDER BY holiday_date ASC, state ASC';
     const result = await pool.query(query, params);
     return res.json({ public_holidays: result.rows });
   } catch (error) {
@@ -1248,24 +1270,26 @@ router.get('/api/operations/public-holidays', async function (req, res) {
 
 router.post('/api/operations/public-holidays', async function (req, res) {
   try {
-    const { holiday_date, name } = req.body || {};
+    const { holiday_date, name, state } = req.body || {};
     if (!holiday_date || !name) {
       return res.status(400).json({ error: 'holiday_date (YYYY-MM-DD) and name are required' });
     }
     const cleanDate = String(holiday_date).trim().substring(0, 10);
     const cleanName = String(name).trim();
+    const cleanState = (state && String(state).trim()) ? String(state).trim() : 'ALL';
 
     const insertRes = await pool.query(
-      `INSERT INTO public_holidays (holiday_date, name)
-       VALUES ($1, $2)
-       ON CONFLICT (holiday_date) DO UPDATE SET name = EXCLUDED.name
-       RETURNING id, holiday_date::text AS holiday_date, name`,
-      [cleanDate, cleanName]
+      `INSERT INTO public_holidays (holiday_date, name, state)
+       VALUES ($1, $2, $3)
+       ON CONFLICT (holiday_date, state) DO UPDATE SET name = EXCLUDED.name
+       RETURNING id, holiday_date::text AS holiday_date, name, state`,
+      [cleanDate, cleanName, cleanState]
     );
 
+    const scopeLabel = cleanState === 'ALL' ? 'All States (National)' : cleanState;
     return res.json({
       success: true,
-      message: `Public holiday "${cleanName}" (${cleanDate}) saved successfully.`,
+      message: `Public holiday "${cleanName}" (${cleanDate} — ${scopeLabel}) saved successfully.`,
       holiday: insertRes.rows[0]
     });
   } catch (error) {
@@ -1278,7 +1302,7 @@ router.delete('/api/operations/public-holidays/:id', async function (req, res) {
   try {
     const { id } = req.params;
     const deleteRes = await pool.query(
-      'DELETE FROM public_holidays WHERE id = $1 RETURNING id, holiday_date::text AS holiday_date, name',
+      'DELETE FROM public_holidays WHERE id = $1 RETURNING id, holiday_date::text AS holiday_date, name, state',
       [Number(id)]
     );
     if (deleteRes.rowCount === 0) {
@@ -1286,7 +1310,7 @@ router.delete('/api/operations/public-holidays/:id', async function (req, res) {
     }
     return res.json({
       success: true,
-      message: `Public holiday "${deleteRes.rows[0].name}" removed.`,
+      message: `Public holiday "${deleteRes.rows[0].name}" (${deleteRes.rows[0].state}) removed.`,
       holiday: deleteRes.rows[0]
     });
   } catch (error) {

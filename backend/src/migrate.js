@@ -16,7 +16,8 @@ async function migrate() {
       'ALTER TABLE sites ADD COLUMN IF NOT EXISTS working_time_end TEXT DEFAULT \'17:00\';',
       'ALTER TABLE sites ADD COLUMN IF NOT EXISTS break_time_minutes INTEGER DEFAULT 60;',
       'ALTER TABLE sites ADD COLUMN IF NOT EXISTS allowed_worker_types JSONB DEFAULT \'["Cleaner", "General Worker", "Landscaper"]\'::jsonb;',
-      'ALTER TABLE sites ADD COLUMN IF NOT EXISTS landscaper_salary_type TEXT DEFAULT \'monthly\';'
+      'ALTER TABLE sites ADD COLUMN IF NOT EXISTS landscaper_salary_type TEXT DEFAULT \'monthly\';',
+      'ALTER TABLE sites ADD COLUMN IF NOT EXISTS state TEXT DEFAULT \'Selangor\';'
     ];
     for (const sql of siteCols) {
       await client.query(sql);
@@ -65,58 +66,105 @@ async function migrate() {
       CREATE INDEX IF NOT EXISTS idx_daily_att_worker ON daily_attendance(worker_id, attendance_date);
     `);
 
-    // 4. Create public_holidays table
+    // 4. Create public_holidays table (State-aware: 'ALL' for National, or Malaysian state name)
     await client.query(`
       CREATE TABLE IF NOT EXISTS public_holidays (
         id SERIAL PRIMARY KEY,
-        holiday_date DATE UNIQUE NOT NULL,
-        name TEXT NOT NULL
+        holiday_date DATE NOT NULL,
+        name TEXT NOT NULL,
+        state TEXT NOT NULL DEFAULT 'ALL'
       );
     `);
 
-    // Seed Malaysian public holidays 2025 & 2026
+    await client.query(`ALTER TABLE public_holidays ADD COLUMN IF NOT EXISTS state TEXT NOT NULL DEFAULT 'ALL';`);
+
+    // Upgrade legacy single-column UNIQUE(holiday_date) constraint to composite UNIQUE(holiday_date, state)
+    // so different states can have different holidays on the same calendar date (e.g. Feb 1 FT Day vs Thaipusam)
+    await client.query(`
+      DO $$
+      BEGIN
+        IF EXISTS (
+          SELECT 1 FROM pg_constraint
+          WHERE conrelid = 'public_holidays'::regclass
+            AND conname = 'public_holidays_holiday_date_key'
+        ) THEN
+          ALTER TABLE public_holidays DROP CONSTRAINT public_holidays_holiday_date_key;
+        END IF;
+
+        IF NOT EXISTS (
+          SELECT 1 FROM pg_constraint
+          WHERE conrelid = 'public_holidays'::regclass
+            AND conname = 'uq_public_holidays_date_state'
+        ) THEN
+          ALTER TABLE public_holidays ADD CONSTRAINT uq_public_holidays_date_state UNIQUE (holiday_date, state);
+        END IF;
+      END $$;
+    `);
+    await client.query(`CREATE INDEX IF NOT EXISTS idx_public_holidays_state_date ON public_holidays(state, holiday_date);`);
+
+    // Re-tag any previously added Sultan of Selangor Birthday row from 'ALL' -> 'Selangor'
+    await client.query(`
+      UPDATE public_holidays
+      SET state = 'Selangor'
+      WHERE holiday_date = '2026-12-11'
+        AND LOWER(name) LIKE '%selangor%'
+        AND state = 'ALL'
+        AND NOT EXISTS (SELECT 1 FROM public_holidays WHERE holiday_date = '2026-12-11' AND state = 'Selangor');
+    `);
+
+    // Seed Malaysian national public holidays 2025 & 2026 (state = 'ALL')
     const holidays = [
-      ['2025-01-01', 'New Year Day'],
-      ['2025-01-29', 'Chinese New Year Day 1'],
-      ['2025-01-30', 'Chinese New Year Day 2'],
-      ['2025-02-11', 'Thaipusam'],
-      ['2025-03-31', 'Hari Raya Aidilfitri Day 1'],
-      ['2025-04-01', 'Hari Raya Aidilfitri Day 2'],
-      ['2025-05-01', 'Labour Day'],
-      ['2025-05-12', 'Wesak Day'],
-      ['2025-06-02', 'YDPA Agong Birthday'],
-      ['2025-06-07', 'Hari Raya Haji'],
-      ['2025-06-27', 'Awal Muharram'],
-      ['2025-08-31', 'National Day (Merdeka)'],
-      ['2025-09-05', 'Maulidur Rasul'],
-      ['2025-09-16', 'Malaysia Day'],
-      ['2025-10-20', 'Deepavali'],
-      ['2025-12-25', 'Christmas Day'],
-      ['2026-01-01', 'New Year Day'],
-      ['2026-02-01', 'Thaipusam'],
-      ['2026-02-17', 'Chinese New Year Day 1'],
-      ['2026-02-18', 'Chinese New Year Day 2'],
-      ['2026-03-07', 'Nuzul Al-Quran'],
-      ['2026-03-20', 'Hari Raya Aidilfitri Day 1'],
-      ['2026-03-21', 'Hari Raya Aidilfitri Day 2'],
-      ['2026-05-01', 'Labour Day'],
-      ['2026-05-27', 'Hari Raya Haji'],
-      ['2026-05-31', 'Wesak Day'],
-      ['2026-06-01', 'YDPA Agong Birthday'],
-      ['2026-06-17', 'Awal Muharram'],
-      ['2026-08-26', 'Maulidur Rasul'],
-      ['2026-08-31', 'National Day (Merdeka)'],
-      ['2026-09-16', 'Malaysia Day'],
-      ['2026-11-08', 'Deepavali'],
-      ['2026-12-25', 'Christmas Day']
+      ['2025-01-01', 'New Year Day', 'ALL'],
+      ['2025-01-29', 'Chinese New Year Day 1', 'ALL'],
+      ['2025-01-30', 'Chinese New Year Day 2', 'ALL'],
+      ['2025-02-11', 'Thaipusam', 'ALL'],
+      ['2025-03-31', 'Hari Raya Aidilfitri Day 1', 'ALL'],
+      ['2025-04-01', 'Hari Raya Aidilfitri Day 2', 'ALL'],
+      ['2025-05-01', 'Labour Day', 'ALL'],
+      ['2025-05-12', 'Wesak Day', 'ALL'],
+      ['2025-06-02', 'YDPA Agong Birthday', 'ALL'],
+      ['2025-06-07', 'Hari Raya Haji', 'ALL'],
+      ['2025-06-27', 'Awal Muharram', 'ALL'],
+      ['2025-08-31', 'National Day (Merdeka)', 'ALL'],
+      ['2025-09-05', 'Maulidur Rasul', 'ALL'],
+      ['2025-09-16', 'Malaysia Day', 'ALL'],
+      ['2025-10-20', 'Deepavali', 'ALL'],
+      ['2025-12-25', 'Christmas Day', 'ALL'],
+      ['2026-01-01', 'New Year Day', 'ALL'],
+      ['2026-02-01', 'Thaipusam', 'ALL'],
+      ['2026-02-17', 'Chinese New Year Day 1', 'ALL'],
+      ['2026-02-18', 'Chinese New Year Day 2', 'ALL'],
+      ['2026-03-07', 'Nuzul Al-Quran', 'ALL'],
+      ['2026-03-20', 'Hari Raya Aidilfitri Day 1', 'ALL'],
+      ['2026-03-21', 'Hari Raya Aidilfitri Day 2', 'ALL'],
+      ['2026-05-01', 'Labour Day', 'ALL'],
+      ['2026-05-27', 'Hari Raya Haji', 'ALL'],
+      ['2026-05-31', 'Wesak Day', 'ALL'],
+      ['2026-06-01', 'YDPA Agong Birthday', 'ALL'],
+      ['2026-06-17', 'Awal Muharram', 'ALL'],
+      ['2026-08-26', 'Maulidur Rasul', 'ALL'],
+      ['2026-08-31', 'National Day (Merdeka)', 'ALL'],
+      ['2026-09-16', 'Malaysia Day', 'ALL'],
+      ['2026-11-08', 'Deepavali', 'ALL'],
+      ['2026-12-25', 'Christmas Day', 'ALL'],
+      // Key 2026 Malaysian State-Specific Holidays
+      ['2026-02-01', 'Federal Territory Day', 'Kuala Lumpur'],
+      ['2026-02-01', 'Federal Territory Day', 'Putrajaya'],
+      ['2026-02-01', 'Federal Territory Day', 'Labuan'],
+      ['2026-03-23', 'Sultan of Johor Birthday', 'Johor'],
+      ['2026-04-15', 'Declaration of Malacca as a Historical City', 'Melaka'],
+      ['2026-08-24', 'Governor of Melaka Birthday', 'Melaka'],
+      ['2026-07-07', 'George Town World Heritage City Day', 'Penang'],
+      ['2026-07-11', 'Governor of Penang Birthday', 'Penang'],
+      ['2026-12-11', 'Sultan of Selangor Birthday', 'Selangor']
     ];
 
-    for (const [d, n] of holidays) {
+    for (const [d, n, st] of holidays) {
       await client.query(`
-        INSERT INTO public_holidays (holiday_date, name)
-        VALUES ($1, $2)
-        ON CONFLICT (holiday_date) DO NOTHING;
-      `, [d, n]);
+        INSERT INTO public_holidays (holiday_date, name, state)
+        VALUES ($1, $2, $3)
+        ON CONFLICT (holiday_date, state) DO NOTHING;
+      `, [d, n, st]);
     }
 
     // Fixed national holidays for future years (2027 through 2046)
@@ -130,9 +178,9 @@ async function migrate() {
     for (let y = 2027; y <= 2046; y++) {
       for (const h of fixedHolidays) {
         await client.query(`
-          INSERT INTO public_holidays (holiday_date, name)
-          VALUES ($1, $2)
-          ON CONFLICT (holiday_date) DO NOTHING;
+          INSERT INTO public_holidays (holiday_date, name, state)
+          VALUES ($1, $2, 'ALL')
+          ON CONFLICT (holiday_date, state) DO NOTHING;
         `, [`${y}-${h.m}-${h.d}`, h.name]);
       }
     }
