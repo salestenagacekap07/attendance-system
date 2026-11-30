@@ -1135,19 +1135,16 @@
 
         <!-- Tickable Site Type: External vs Internal -->
         <div class="form-group">
-          <label style="margin-bottom:6px;">Site Type *</label>
-          <div style="display:flex; gap:14px; flex-wrap:wrap; background:#f8fafc; padding:10px 14px; border:1px solid var(--border); border-radius:8px;">
-            <label style="display:inline-flex; align-items:center; gap:7px; font-weight:700; cursor:pointer; color:#0f172a;">
-              <input type="checkbox" id="chkSiteExternal" checked onchange="setSiteTypeMode('external')" />
-              📍 External Site (Client Site — Lat/Lon Required)
+          <div style="display:flex; align-items:center; gap:22px; background:#f8fafc; padding:10px 14px; border:1px solid var(--border); border-radius:8px;">
+            <span style="font-size:0.85rem; font-weight:700; color:#334155; white-space:nowrap;">Site Type *</span>
+            <label style="display:inline-flex; align-items:center; gap:6px; font-weight:600; cursor:pointer; margin:0; white-space:nowrap; color:#0f172a;">
+              <input type="checkbox" id="chkSiteExternal" checked onchange="setSiteTypeMode('external')" style="width:auto; padding:0; margin:0;" />
+              External Site
             </label>
-            <label style="display:inline-flex; align-items:center; gap:7px; font-weight:700; cursor:pointer; color:#3730a3;">
-              <input type="checkbox" id="chkSiteInternal" onchange="setSiteTypeMode('internal')" />
-              🏢 Internal Site (Own Company — No Lat/Lon Needed)
+            <label style="display:inline-flex; align-items:center; gap:6px; font-weight:600; cursor:pointer; margin:0; white-space:nowrap; color:#0f172a;">
+              <input type="checkbox" id="chkSiteInternal" onchange="setSiteTypeMode('internal')" style="width:auto; padding:0; margin:0;" />
+              Internal Site
             </label>
-          </div>
-          <div id="siteInternalNotice" style="display:none; margin-top:6px; font-size:0.8rem; color:#3730a3; background:#eef2ff; border:1px solid #c7d2fe; border-radius:6px; padding:7px 10px;">
-            🚐 <strong>Internal Site Mode:</strong> Latitude &amp; Longitude are not required. Staff clock in from wherever they are and their live address &amp; GPS pin are sent to the PIC below.
           </div>
         </div>
         
@@ -1733,12 +1730,10 @@
       const gpsRow = document.getElementById('siteGpsRow');
       const latInput = document.getElementById('formLatitude');
       const lonInput = document.getElementById('formLongitude');
-      const notice = document.getElementById('siteInternalNotice');
 
       if (chkExt) chkExt.checked = !isInternal;
       if (chkInt) chkInt.checked = isInternal;
       if (gpsRow) gpsRow.style.display = isInternal ? 'none' : 'grid';
-      if (notice) notice.style.display = isInternal ? 'block' : 'none';
       if (latInput) {
         latInput.required = !isInternal;
         if (isInternal) latInput.value = '';
