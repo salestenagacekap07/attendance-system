@@ -1,9 +1,67 @@
 const express = require('express');
 const nodemailer = require('nodemailer');
+const ExcelJS = require('exceljs');
 const { pool } = require('../db');
 const { getDateDetails, parseWorkingDaysPattern } = require('../salaryCalculator');
 
 const router = express.Router();
+
+function safeTimeToMinutes(tStr) {
+  if (!tStr || typeof tStr !== 'string' || !tStr.includes(':')) return null;
+  const parts = tStr.trim().split(':');
+  const h = Number(parts[0]);
+  const m = Number(parts[1]);
+  if (!Number.isFinite(h) || !Number.isFinite(m)) return null;
+  return h * 60 + m;
+}
+
+/**
+ * Calculates daily working hours EXCLUDING unpaid break time.
+ * - Absent / Leave => 0h
+ * - Present / OT / Half Day with both in_time & out_time => (out - in) - break (0 break for short Half Day <= 5h)
+ * - Missing out_time => 0h with missing_out = true flag so OPS sees it clearly
+ */
+function calculateDailyNetHours(record, breakTimeMinutes = 60) {
+  const status = record.status || 'Present';
+  if (!['Present', 'OT', 'Half Day'].includes(status)) {
+    return { gross_hours: 0, break_deducted_minutes: 0, net_hours_worked: 0, missing_out: false };
+  }
+
+  const inMin = safeTimeToMinutes(record.in_time);
+  const outMinRaw = safeTimeToMinutes(record.out_time);
+
+  if (inMin === null && outMinRaw === null) {
+    return { gross_hours: 0, break_deducted_minutes: 0, net_hours_worked: 0, missing_out: false };
+  }
+  if (inMin !== null && outMinRaw === null) {
+    return { gross_hours: 0, break_deducted_minutes: 0, net_hours_worked: 0, missing_out: true };
+  }
+  if (inMin === null && outMinRaw !== null) {
+    return { gross_hours: 0, break_deducted_minutes: 0, net_hours_worked: 0, missing_out: true };
+  }
+
+  let outMin = outMinRaw;
+  if (outMin < inMin) outMin += 24 * 60; // overnight shift support
+  const grossMin = Math.max(0, outMin - inMin);
+  const breakCfg = Math.max(0, Number(breakTimeMinutes) || 0);
+
+  // Do not subtract a full lunch break on short Half Day shifts (<= 5 hours gross)
+  const breakDeducted = (status === 'Half Day' && grossMin <= 5 * 60)
+    ? 0
+    : Math.min(grossMin, breakCfg);
+
+  const netMin = Math.max(0, grossMin - breakDeducted);
+  return {
+    gross_hours: Number((grossMin / 60).toFixed(2)),
+    break_deducted_minutes: breakDeducted,
+    net_hours_worked: Number((netMin / 60).toFixed(2)),
+    missing_out: false
+  };
+}
+
+function sanitizeFilename(str) {
+  return String(str || 'Site').replace(/[^a-zA-Z0-9_-]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 40) || 'Site';
+}
 
 function isValidYmd(str) {
   if (!str || typeof str !== 'string') return false;
@@ -127,6 +185,7 @@ async function buildAttendanceSheetData(siteId, range) {
   ]);
 
   const phSet = new Set(phRes.rows.map(p => p.holiday_date.substring(0, 10)));
+  const breakMinutes = Number(site.break_time_minutes ?? 60);
   const advByWorker = {};
   advRes.rows.forEach(a => {
     if (!advByWorker[a.worker_id]) advByWorker[a.worker_id] = [];
@@ -138,8 +197,24 @@ async function buildAttendanceSheetData(siteId, range) {
     });
   });
 
+  // Enrich every daily attendance record with Time In/Out net hours (excl. break) & day type
+  const enrichedRecords = attRes.rows.map(r => {
+    const { dateStr, isSunday } = getDateDetails(r.attendance_date);
+    const isPH = phSet.has(dateStr);
+    const hrs = calculateDailyNetHours(r, breakMinutes);
+    return {
+      ...r,
+      attendance_date: dateStr,
+      day_type: isPH ? 'PH' : (isSunday ? 'Sunday' : 'Normal'),
+      gross_hours: hrs.gross_hours,
+      break_deducted_minutes: hrs.break_deducted_minutes,
+      net_hours_worked: hrs.net_hours_worked,
+      missing_out: hrs.missing_out
+    };
+  });
+
   const workersSummary = workers.map(w => {
-    const workerRecords = attRes.rows.filter(r => r.worker_id === w.id);
+    const workerRecords = enrichedRecords.filter(r => r.worker_id === w.id);
     let timesAttended = 0;
     let normalDays = 0;
     let presentCount = 0;
@@ -149,12 +224,17 @@ async function buildAttendanceSheetData(siteId, range) {
     let otCount = 0;
     let sundayWorkCount = 0;
     let phWorkCount = 0;
+    let totalGrossHours = 0;
+    let totalNetHours = 0;
     let totalOtHours = 0;
+    let ot15Hours = 0;
+    let ot20Hours = 0;
     let totalLateHours = 0;
+    let missingOutDays = 0;
 
     workerRecords.forEach(r => {
-      const { dateStr, isSunday } = getDateDetails(r.attendance_date);
-      const isPH = phSet.has(dateStr);
+      const isPH = r.day_type === 'PH';
+      const isSunday = r.day_type === 'Sunday';
 
       if (['Present', 'OT', 'Half Day'].includes(r.status)) {
         const dayWeight = (r.status === 'Half Day' ? 0.5 : 1);
@@ -170,7 +250,15 @@ async function buildAttendanceSheetData(siteId, range) {
       else if (r.status === 'Leave') leaveCount++;
       else if (r.status === 'OT') otCount++;
 
-      totalOtHours += Number(r.ot_hours) || 0;
+      totalGrossHours += Number(r.gross_hours) || 0;
+      totalNetHours += Number(r.net_hours_worked) || 0;
+      if (r.missing_out) missingOutDays++;
+
+      const otVal = Number(r.ot_hours) || 0;
+      totalOtHours += otVal;
+      if (isPH || isSunday) ot20Hours += otVal;
+      else ot15Hours += otVal;
+
       totalLateHours += Number(r.late_hours) || 0;
     });
 
@@ -201,6 +289,11 @@ async function buildAttendanceSheetData(siteId, range) {
       ot_count: otCount,
       sunday_work_count: Number(sundayWorkCount.toFixed(2)),
       ph_work_count: Number(phWorkCount.toFixed(2)),
+      total_gross_hours: Number(totalGrossHours.toFixed(2)),
+      total_net_hours: Number(totalNetHours.toFixed(2)),
+      missing_out_days: missingOutDays,
+      ot_15_hours: Number(ot15Hours.toFixed(2)),
+      ot_20_hours: Number(ot20Hours.toFixed(2)),
       total_ot_hours: Number(totalOtHours.toFixed(2)),
       total_late_hours: Number(totalLateHours.toFixed(2)),
       days_formula: daysFormula,
@@ -212,10 +305,13 @@ async function buildAttendanceSheetData(siteId, range) {
 
   const totals = workersSummary.reduce((acc, s) => {
     acc.total_attended_days += s.times_attended;
+    acc.total_net_hours += s.total_net_hours;
     acc.total_absent_days += s.absent_count;
     acc.total_half_days += s.half_day_count;
     acc.total_leave_days += s.leave_count;
     acc.total_late_hours += s.total_late_hours;
+    acc.total_ot_15_hours += s.ot_15_hours;
+    acc.total_ot_20_hours += s.ot_20_hours;
     acc.total_ot_hours += s.total_ot_hours;
     acc.total_advance_rm += s.advance_total_rm;
     acc.total_advance_count += s.advance_count;
@@ -223,17 +319,23 @@ async function buildAttendanceSheetData(siteId, range) {
   }, {
     total_workers: workers.length,
     total_attended_days: 0,
+    total_net_hours: 0,
     total_absent_days: 0,
     total_half_days: 0,
     total_leave_days: 0,
     total_late_hours: 0,
+    total_ot_15_hours: 0,
+    total_ot_20_hours: 0,
     total_ot_hours: 0,
     total_advance_rm: 0,
     total_advance_count: 0
   });
 
   totals.total_attended_days = Number(totals.total_attended_days.toFixed(2));
+  totals.total_net_hours = Number(totals.total_net_hours.toFixed(2));
   totals.total_late_hours = Number(totals.total_late_hours.toFixed(2));
+  totals.total_ot_15_hours = Number(totals.total_ot_15_hours.toFixed(2));
+  totals.total_ot_20_hours = Number(totals.total_ot_20_hours.toFixed(2));
   totals.total_ot_hours = Number(totals.total_ot_hours.toFixed(2));
   totals.total_advance_rm = Number(totals.total_advance_rm.toFixed(2));
 
@@ -248,7 +350,7 @@ async function buildAttendanceSheetData(siteId, range) {
     period_label: periodLabel,
     public_holidays: phRes.rows,
     workers,
-    records: attRes.rows,
+    records: enrichedRecords,
     advances: advRes.rows.map(a => ({
       ...a,
       request_date: a.request_date.substring(0, 10),
@@ -257,6 +359,288 @@ async function buildAttendanceSheetData(siteId, range) {
     workers_summary: workersSummary,
     totals
   };
+}
+
+/**
+ * Generates a 3-sheet Accounts Excel (.xlsx) workbook with:
+ * - Sheet 1: Summary & Advances (Total Net Hours excl. break + Advance RM)
+ * - Sheet 2: Daily Time In / Time Out & Net Hours (excl. break)
+ * - Sheet 3: Advance Requests (RM)
+ */
+async function buildAccountsExcelBuffer(sheetData) {
+  const wb = new ExcelJS.Workbook();
+  wb.creator = 'OPS Attendance System';
+  wb.created = new Date();
+
+  const { site, start_date: sDate, end_date: eDate, workers_summary: summaries, records, workers, advances, totals } = sheetData;
+  const wMap = {};
+  workers.forEach(w => { wMap[w.id] = w; });
+
+  // ---- SHEET 1: Summary & Advances ----
+  const ws1 = wb.addWorksheet('Summary_and_Advances');
+  ws1.addRow([`SITE ATTENDANCE SHEET & ADVANCES — ${site.name.toUpperCase()}`]).font = { bold: true, size: 13 };
+  ws1.addRow([`Period: ${sDate} to ${eDate} | Pattern: ${site.working_days_pattern} (${site.working_time_start} - ${site.working_time_end}) | Unpaid Break Excluded: ${site.break_time_minutes ?? 60} mins`]).font = { italic: true, size: 10 };
+  ws1.addRow([]);
+
+  const s1Headers = [
+    'Emp No', 'Worker Name', 'Category', 'Days Attended', 'Days Breakdown',
+    'Total Hours Worked (Excl. Break)', 'Absent Days', 'Half Days', 'Leave Days',
+    'Late (Hrs)', 'OT 1.5x (Hrs)', 'OT 2.0x (Hrs)', 'Total OT (Hrs)', 'Advance Requested (RM)'
+  ];
+  const headerRow1 = ws1.addRow(s1Headers);
+  headerRow1.font = { bold: true, color: { argb: 'FFFFFFFF' } };
+  headerRow1.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1E3A8A' } };
+
+  summaries.forEach(s => {
+    const row = ws1.addRow([
+      String(s.employee_code || ''),
+      s.worker_name,
+      s.worker_type,
+      s.times_attended,
+      s.days_formula,
+      s.total_net_hours,
+      s.absent_count,
+      s.half_day_count,
+      s.leave_count,
+      s.total_late_hours,
+      s.ot_15_hours,
+      s.ot_20_hours,
+      s.total_ot_hours,
+      s.advance_total_rm
+    ]);
+    row.getCell(1).numFmt = '@';
+    row.getCell(6).numFmt = '0.00';
+    row.getCell(10).numFmt = '0.00';
+    row.getCell(11).numFmt = '0.00';
+    row.getCell(12).numFmt = '0.00';
+    row.getCell(13).numFmt = '0.00';
+    row.getCell(14).numFmt = '#,##0.00';
+  });
+
+  const totRow1 = ws1.addRow([
+    'TOTAL', `${summaries.length} Worker(s)`, '', totals.total_attended_days, '',
+    totals.total_net_hours, totals.total_absent_days, totals.total_half_days, totals.total_leave_days,
+    totals.total_late_hours, totals.total_ot_15_hours, totals.total_ot_20_hours, totals.total_ot_hours,
+    totals.total_advance_rm
+  ]);
+  totRow1.font = { bold: true };
+  totRow1.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFEF3C7' } };
+  totRow1.getCell(6).numFmt = '0.00';
+  totRow1.getCell(14).numFmt = '#,##0.00';
+
+  ws1.columns = [
+    { width: 14 }, { width: 24 }, { width: 16 }, { width: 14 }, { width: 26 },
+    { width: 26 }, { width: 12 }, { width: 11 }, { width: 11 },
+    { width: 11 }, { width: 13 }, { width: 13 }, { width: 13 }, { width: 22 }
+  ];
+
+  // ---- SHEET 2: Daily Time In / Time Out & Hours Worked (Excl. Break) ----
+  const ws2 = wb.addWorksheet('Daily_Time_In_Out');
+  ws2.addRow([`DAILY TIME IN / TIME OUT & HOURS WORKED (EXCL. BREAK) — ${site.name.toUpperCase()} (${sDate} to ${eDate})`]).font = { bold: true, size: 12 };
+  ws2.addRow([]);
+
+  const s2Headers = [
+    'Date', 'Day Type', 'Emp No', 'Worker Name', 'Category', 'Status',
+    'Time In', 'Time Out', 'Break Excluded (Min)', 'Hours Worked (Excl. Break)',
+    'Late (Hrs)', 'OT (Hrs)', 'Source', 'Remarks'
+  ];
+  const headerRow2 = ws2.addRow(s2Headers);
+  headerRow2.font = { bold: true, color: { argb: 'FFFFFFFF' } };
+  headerRow2.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF0369A1' } };
+
+  records.forEach(r => {
+    const w = wMap[r.worker_id] || { name: `Worker #${r.worker_id}`, employee_code: '', worker_type: 'Cleaner' };
+    const row = ws2.addRow([
+      r.attendance_date,
+      r.day_type,
+      String(w.employee_code || ''),
+      w.name,
+      w.worker_type,
+      r.status,
+      r.in_time || '',
+      r.out_time || (r.missing_out ? 'MISSING OUT' : ''),
+      r.break_deducted_minutes,
+      r.net_hours_worked,
+      Number(r.late_hours) || 0,
+      Number(r.ot_hours) || 0,
+      r.source || 'manual',
+      r.remarks || ''
+    ]);
+    row.getCell(3).numFmt = '@';
+    row.getCell(10).numFmt = '0.00';
+    row.getCell(11).numFmt = '0.00';
+    row.getCell(12).numFmt = '0.00';
+  });
+
+  const totRow2 = ws2.addRow([
+    'TOTAL', '', '', `${records.length} Daily Record(s)`, '', '', '', '', '',
+    totals.total_net_hours, totals.total_late_hours, totals.total_ot_hours, '', ''
+  ]);
+  totRow2.font = { bold: true };
+  totRow2.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFE0F2FE' } };
+  totRow2.getCell(10).numFmt = '0.00';
+
+  ws2.columns = [
+    { width: 13 }, { width: 11 }, { width: 13 }, { width: 22 }, { width: 15 }, { width: 12 },
+    { width: 10 }, { width: 13 }, { width: 20 }, { width: 24 },
+    { width: 11 }, { width: 11 }, { width: 14 }, { width: 28 }
+  ];
+
+  // ---- SHEET 3: Advance Requests (RM) ----
+  const ws3 = wb.addWorksheet('Advance_Requests_RM');
+  ws3.addRow([`CLEANER ADVANCE REQUESTS (RM) — ${site.name.toUpperCase()} (${sDate} to ${eDate})`]).font = { bold: true, size: 12 };
+  ws3.addRow([]);
+
+  const headerRow3 = ws3.addRow(['Request Date', 'Emp No', 'Worker Name', 'Category', 'Advance Amount (RM)', 'Remarks']);
+  headerRow3.font = { bold: true, color: { argb: 'FFFFFFFF' } };
+  headerRow3.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFB45309' } };
+
+  advances.forEach(a => {
+    const row = ws3.addRow([
+      a.request_date,
+      String(a.employee_code || ''),
+      a.worker_name,
+      a.worker_type,
+      a.amount,
+      a.remarks || ''
+    ]);
+    row.getCell(2).numFmt = '@';
+    row.getCell(5).numFmt = '#,##0.00';
+  });
+
+  const totRow3 = ws3.addRow(['TOTAL', '', `${advances.length} Request(s)`, '', totals.total_advance_rm, '']);
+  totRow3.font = { bold: true };
+  totRow3.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFEF3C7' } };
+  totRow3.getCell(5).numFmt = '#,##0.00';
+
+  ws3.columns = [
+    { width: 14 }, { width: 13 }, { width: 24 }, { width: 16 }, { width: 22 }, { width: 32 }
+  ];
+
+  return wb.xlsx.writeBuffer();
+}
+
+/**
+ * Generates a parser-ready Million Payroll Software (Malaysia) import workbook (.xlsx):
+ * - Sheet 1 (Million_Payroll_Import): STRICT Row 1 headers + Row 2+ employee rows ONLY
+ *   (no banners, no merged cells, no footer totals) with EmpNo forced to Text (@).
+ * - Sheet 2 (Daily_Hours_Reference): Day-by-day Time In / Time Out / Net Hours (excl. break)
+ * - Sheet 3 (Million_Import_Guide): Exact Column #1-#14 mapping for Million Payroll File Format Settings
+ */
+async function buildMillionPayrollExcelBuffer(sheetData) {
+  const wb = new ExcelJS.Workbook();
+  wb.creator = 'OPS Attendance System — Million Payroll Export';
+  wb.created = new Date();
+
+  const { site, start_date: sDate, end_date: eDate, workers_summary: summaries, records, workers } = sheetData;
+  const wMap = {};
+  workers.forEach(w => { wMap[w.id] = w; });
+
+  // ---- SHEET 1: Million_Payroll_Import (CLEAN FOR DIRECT SOFTWARE IMPORT) ----
+  const ws1 = wb.addWorksheet('Million_Payroll_Import');
+  const headers = [
+    'EmpNo',
+    'EmployeeName',
+    'NormalWorkDays',
+    'TotalWorkDays',
+    'TotalWorkHours',
+    'OT_1_5_Hours',
+    'OT_2_0_Hours',
+    'RestDay_Days',
+    'PublicHoliday_Days',
+    'Absent_UnpaidLeave_Days',
+    'HalfDay_Days',
+    'Leave_Days',
+    'Late_Hours',
+    'Advance_RM'
+  ];
+  const hRow = ws1.addRow(headers);
+  hRow.font = { bold: true };
+
+  summaries.forEach(s => {
+    const row = ws1.addRow([
+      String(s.employee_code || ''),
+      s.worker_name,
+      Number(s.normal_days || 0),
+      Number(s.times_attended || 0),
+      Number(s.total_net_hours || 0),
+      Number(s.ot_15_hours || 0),
+      Number(s.ot_20_hours || 0),
+      Number(s.sunday_work_count || 0),
+      Number(s.ph_work_count || 0),
+      Number(s.absent_count || 0),
+      Number(s.half_day_count || 0),
+      Number(s.leave_count || 0),
+      Number(s.total_late_hours || 0),
+      Number(s.advance_total_rm || 0)
+    ]);
+    // Keep EmpNo strictly as Text so Million Payroll matches leading zeros (e.g. "001" or "CL01")
+    row.getCell(1).numFmt = '@';
+    for (let c = 3; c <= 14; c++) {
+      row.getCell(c).numFmt = '0.00';
+    }
+  });
+
+  ws1.columns = [
+    { width: 15 }, { width: 24 }, { width: 16 }, { width: 15 }, { width: 16 },
+    { width: 15 }, { width: 15 }, { width: 14 }, { width: 19 }, { width: 24 },
+    { width: 14 }, { width: 13 }, { width: 13 }, { width: 14 }
+  ];
+
+  // ---- SHEET 2: Daily_Hours_Reference (Audit log of Time In, Time Out & Hours Excl. Break) ----
+  const ws2 = wb.addWorksheet('Daily_Hours_Reference');
+  ws2.addRow(['Date', 'EmpNo', 'EmployeeName', 'Status', 'TimeIn', 'TimeOut', 'BreakExcludedMin', 'NetHoursWorked', 'LateHours', 'OTHours', 'DayType', 'Remarks']).font = { bold: true };
+  records.forEach(r => {
+    const w = wMap[r.worker_id] || { name: `Worker #${r.worker_id}`, employee_code: '' };
+    const row = ws2.addRow([
+      r.attendance_date,
+      String(w.employee_code || ''),
+      w.name,
+      r.status,
+      r.in_time || '',
+      r.out_time || '',
+      r.break_deducted_minutes,
+      r.net_hours_worked,
+      Number(r.late_hours) || 0,
+      Number(r.ot_hours) || 0,
+      r.day_type,
+      r.remarks || ''
+    ]);
+    row.getCell(2).numFmt = '@';
+    row.getCell(8).numFmt = '0.00';
+  });
+  ws2.columns = [
+    { width: 13 }, { width: 14 }, { width: 22 }, { width: 12 }, { width: 10 }, { width: 10 },
+    { width: 17 }, { width: 16 }, { width: 11 }, { width: 11 }, { width: 11 }, { width: 26 }
+  ];
+
+  // ---- SHEET 3: Million_Import_Guide (One-Time Mapping Setup) ----
+  const ws3 = wb.addWorksheet('Million_Import_Guide');
+  ws3.addRow([`MILLION PAYROLL IMPORT MAPPING GUIDE — ${site.name} (${sDate} to ${eDate})`]).font = { bold: true, size: 12 };
+  ws3.addRow(['Set up this column mapping ONCE in Million Payroll -> System -> Administrative Tools -> File Format Settings (or Transaction -> Payroll -> Import External File).']);
+  ws3.addRow(['Important: Ensure EmpNo in Column 1 matches Employee No. in Million Payroll -> Employee Maintenance.']);
+  ws3.addRow([]);
+  ws3.addRow(['Excel Col #', 'Column Letter', 'Header Name', 'Map to Million Payroll Field', 'Notes']).font = { bold: true };
+  const mappingRows = [
+    [1, 'A', 'EmpNo', 'Employee No (Mandatory)', 'Stored as Text to preserve leading zeros'],
+    [2, 'B', 'EmployeeName', '0 (Ignore / Reference Only)', 'Visual verification only'],
+    [3, 'C', 'NormalWorkDays', 'Normal Work Days / Pay Days', 'Mon-Sat attended days'],
+    [4, 'D', 'TotalWorkDays', 'Total Work Days (Optional)', 'All attended days incl. Sun & PH'],
+    [5, 'E', 'TotalWorkHours', 'Work Hours / Normal Hours', 'Net Hours Worked EXCLUDING unpaid break'],
+    [6, 'F', 'OT_1_5_Hours', 'Overtime 1.5x (OT 1.5)', 'Mon-Sat overtime hours'],
+    [7, 'G', 'OT_2_0_Hours', 'Overtime 2.0x (OT 2.0)', 'Sunday & Public Holiday overtime hours'],
+    [8, 'H', 'RestDay_Days', 'Rest Day Work', 'Sunday days worked'],
+    [9, 'I', 'PublicHoliday_Days', 'Public Holiday Work', 'Malaysian Public Holiday days worked'],
+    [10, 'J', 'Absent_UnpaidLeave_Days', 'Unpaid Leave / Absent', 'Absent days'],
+    [11, 'K', 'HalfDay_Days', 'Half Day (or 0 if unused)', 'Half-day occurrences'],
+    [12, 'L', 'Leave_Days', 'Annual / Medical Leave', 'Recorded leave days'],
+    [13, 'M', 'Late_Hours', 'Lateness (Hours)', 'Total late hours'],
+    [14, 'N', 'Advance_RM', 'Advance / Deduction (RM)', 'Cleaner advance requested in RM']
+  ];
+  mappingRows.forEach(r => ws3.addRow(r));
+  ws3.columns = [{ width: 12 }, { width: 14 }, { width: 25 }, { width: 32 }, { width: 42 }];
+
+  return wb.xlsx.writeBuffer();
 }
 
 function normalizeWhatsAppNumber(raw) {
@@ -992,6 +1376,63 @@ router.post('/api/operations/attendance', async function (req, res) {
 // ==========================================
 
 // ==========================================
+// EXCEL EXPORTS: ACCOUNTS SHEET & MILLION PAYROLL IMPORT FORMAT
+// ==========================================
+router.get('/api/operations/attendance/export-accounts-excel', async function (req, res) {
+  try {
+    const { site_id, start_date, end_date, year, month } = req.query;
+    if (!site_id) return res.status(400).json({ error: 'site_id is required' });
+
+    let range;
+    try {
+      range = resolveDateRange({ start_date, end_date, year, month });
+    } catch (e) {
+      return res.status(400).json({ error: e.message });
+    }
+
+    const sheetData = await buildAttendanceSheetData(site_id, range);
+    if (!sheetData) return res.status(404).json({ error: 'Site not found' });
+
+    const buffer = await buildAccountsExcelBuffer(sheetData);
+    const filename = `Accounts_Attendance_${sanitizeFilename(sheetData.site.name)}_${sheetData.start_date}_to_${sheetData.end_date}.xlsx`;
+
+    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+    return res.send(Buffer.from(buffer));
+  } catch (error) {
+    console.error('Error in export-accounts-excel', error);
+    return res.status(500).json({ error: 'Failed to generate Accounts Excel: ' + error.message });
+  }
+});
+
+router.get('/api/operations/attendance/export-million-excel', async function (req, res) {
+  try {
+    const { site_id, start_date, end_date, year, month } = req.query;
+    if (!site_id) return res.status(400).json({ error: 'site_id is required' });
+
+    let range;
+    try {
+      range = resolveDateRange({ start_date, end_date, year, month });
+    } catch (e) {
+      return res.status(400).json({ error: e.message });
+    }
+
+    const sheetData = await buildAttendanceSheetData(site_id, range);
+    if (!sheetData) return res.status(404).json({ error: 'Site not found' });
+
+    const buffer = await buildMillionPayrollExcelBuffer(sheetData);
+    const filename = `Million_Payroll_Import_${sanitizeFilename(sheetData.site.name)}_${sheetData.start_date}_to_${sheetData.end_date}.xlsx`;
+
+    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+    return res.send(Buffer.from(buffer));
+  } catch (error) {
+    console.error('Error in export-million-excel', error);
+    return res.status(500).json({ error: 'Failed to generate Million Payroll Excel: ' + error.message });
+  }
+});
+
+// ==========================================
 // ATTENDANCE SHEET DISPATCH TO ACCOUNTS & ADDITIONAL RECIPIENTS
 // ==========================================
 router.post('/api/operations/attendance/send-email', async function (req, res) {
@@ -1015,15 +1456,17 @@ router.post('/api/operations/attendance/send-email', async function (req, res) {
     const recipientList = parseEmailRecipients(recipients || recipient_email || 'acctcm06@gmail.com');
     const recipientsStr = recipientList.join(', ');
 
-    const { site, start_date: sDate, end_date: eDate, period_label: periodLabel, workers_summary: summaries, advances, public_holidays: phs, totals } = sheetData;
+    const { site, start_date: sDate, end_date: eDate, period_label: periodLabel, workers_summary: summaries, records, workers, advances, public_holidays: phs, totals } = sheetData;
+    const wMap = {};
+    workers.forEach(w => { wMap[w.id] = w; });
 
-    const subject = `Attendance Sheet & Advances: ${site.name} (${sDate} to ${eDate})${totals.total_advance_rm > 0 ? ` [Advances: RM ${totals.total_advance_rm.toFixed(2)}]` : ''}`;
+    const subject = `Attendance Sheet, Hours & Advances: ${site.name} (${sDate} to ${eDate}) [${totals.total_net_hours}h${totals.total_advance_rm > 0 ? ` | Advances: RM ${totals.total_advance_rm.toFixed(2)}` : ''}]`;
 
     let textReport = `==========================================================\n`;
-    textReport += `SITE ATTENDANCE SHEET & ADVANCE REQUESTS — ${site.name.toUpperCase()}\n`;
+    textReport += `SITE ATTENDANCE SHEET, HOURS & ADVANCES — ${site.name.toUpperCase()}\n`;
     textReport += `Period: ${periodLabel}\n`;
     textReport += `Date Range: ${sDate} to ${eDate} (${sheetData.total_days} calendar days)\n`;
-    textReport += `Site Work Pattern: ${site.working_days_pattern} (${site.working_time_start} - ${site.working_time_end}, ${site.break_time_minutes || 60}m unpaid break)\n`;
+    textReport += `Site Shift Pattern: ${site.working_days_pattern} (${site.working_time_start} - ${site.working_time_end}, ${site.break_time_minutes ?? 60}m unpaid break EXCLUDED)\n`;
     textReport += `Public Holidays in Period: ${phs.length}${phs.length > 0 ? ' (' + phs.map(p => `${p.holiday_date.substring(0, 10)} ${p.name}`).join(', ') + ')' : ''}\n`;
     textReport += `Recipients: ${recipientsStr}\n`;
     textReport += `Generated: ${new Date().toLocaleString('en-MY', { timeZone: 'Asia/Kuala_Lumpur' })}\n`;
@@ -1032,19 +1475,21 @@ router.post('/api/operations/attendance/send-email', async function (req, res) {
     textReport += `SUMMARY TOTALS:\n`;
     textReport += `- Total Workers: ${totals.total_workers}\n`;
     textReport += `- Total Days Attended: ${totals.total_attended_days} days\n`;
-    textReport += `- Total Absent Days: ${totals.total_absent_days} | Half Days: ${totals.total_half_days} | Leave: ${totals.total_leave_days}\n`;
-    textReport += `- Total Late Hours: ${totals.total_late_hours}h | Total OT Hours: ${totals.total_ot_hours}h\n`;
+    textReport += `- TOTAL HOURS WORKED (EXCL. BREAK): ${totals.total_net_hours} hours\n`;
+    textReport += `- Absent Days: ${totals.total_absent_days} | Half Days: ${totals.total_half_days} | Leave: ${totals.total_leave_days}\n`;
+    textReport += `- Late Hours: ${totals.total_late_hours}h | OT 1.5x: ${totals.total_ot_15_hours}h | OT 2.0x: ${totals.total_ot_20_hours}h (Total OT: ${totals.total_ot_hours}h)\n`;
     textReport += `>>> TOTAL ADVANCE REQUESTED: RM ${totals.total_advance_rm.toFixed(2)} (${totals.total_advance_count} request${totals.total_advance_count === 1 ? '' : 's'}) <<<\n\n`;
 
     textReport += `----------------------------------------------------------\n`;
-    textReport += `INDIVIDUAL WORKER ATTENDANCE & ADVANCE BREAKDOWN:\n`;
+    textReport += `INDIVIDUAL WORKER SUMMARY (HOURS EXCL. BREAK & ADVANCES):\n`;
     textReport += `----------------------------------------------------------\n`;
 
     summaries.forEach((w, idx) => {
       textReport += `\n${idx + 1}. ${w.worker_name} (${w.employee_code || 'Worker'}) — ${w.worker_type}\n`;
       textReport += `   - Days Attended: ${w.days_formula}\n`;
-      textReport += `   - Breakdown: Present ${w.present_count}d | Absent ${w.absent_count}d | Half Day ${w.half_day_count}d | Leave ${w.leave_count}d | OT Days ${w.ot_count}d\n`;
-      textReport += `   - Hours: Late ${w.total_late_hours}h | OT ${w.total_ot_hours}h\n`;
+      textReport += `   - Total Hours Worked (Excl. Break): ${w.total_net_hours} hours${w.missing_out_days > 0 ? ` (${w.missing_out_days} day(s) missing Time Out)` : ''}\n`;
+      textReport += `   - Breakdown: Present ${w.present_count}d | Absent ${w.absent_count}d | Half Day ${w.half_day_count}d | Leave ${w.leave_count}d\n`;
+      textReport += `   - Late: ${w.total_late_hours}h | OT 1.5x: ${w.ot_15_hours}h | OT 2.0x: ${w.ot_20_hours}h\n`;
       if (w.advance_total_rm > 0) {
         const advDetail = w.advance_items
           .map(a => `${a.request_date}: RM ${a.amount.toFixed(2)}${a.remarks ? ` (${a.remarks})` : ''}`)
@@ -1054,6 +1499,20 @@ router.post('/api/operations/attendance/send-email', async function (req, res) {
         textReport += `   - Advance Requested: RM 0.00\n`;
       }
     });
+
+    if (records.length > 0) {
+      textReport += `\n----------------------------------------------------------\n`;
+      textReport += `DAILY TIME IN / TIME OUT & HOURS WORKED (EXCL. BREAK):\n`;
+      textReport += `----------------------------------------------------------\n`;
+      records.forEach(r => {
+        const w = wMap[r.worker_id] || { name: `Worker #${r.worker_id}`, employee_code: '' };
+        const inStr = r.in_time || '--:--';
+        const outStr = r.out_time || (r.missing_out ? 'MISSING' : '--:--');
+        const hrsStr = r.missing_out ? 'Pending Out' : `${Number(r.net_hours_worked || 0).toFixed(2)}h`;
+        const otPart = Number(r.ot_hours) > 0 ? ` | OT: ${r.ot_hours}h` : '';
+        textReport += `${r.attendance_date} | ${w.name} (${w.employee_code || '—'}) | ${r.status} | In: ${inStr} | Out: ${outStr} | Net: ${hrsStr}${otPart}\n`;
+      });
+    }
 
     if (advances.length > 0) {
       textReport += `\n----------------------------------------------------------\n`;
@@ -1071,7 +1530,7 @@ router.post('/api/operations/attendance/send-email', async function (req, res) {
     }
 
     textReport += `\n==========================================================\n`;
-    textReport += `Prepared by OPS Executive for Accounts processing.\n`;
+    textReport += `Prepared by OPS Executive for Accounts & Million Payroll processing.\n`;
 
     const dispatchPayload = {
       site_name: site.name,
@@ -1100,6 +1559,11 @@ router.post('/api/operations/attendance/send-email', async function (req, res) {
     let smtpError = null;
     if (process.env.SMTP_HOST && process.env.SMTP_USER && process.env.SMTP_PASS) {
       try {
+        const [accountsBuf, millionBuf] = await Promise.all([
+          buildAccountsExcelBuffer(sheetData),
+          buildMillionPayrollExcelBuffer(sheetData)
+        ]);
+        const safeSite = sanitizeFilename(site.name);
         const transporter = nodemailer.createTransport({
           host: process.env.SMTP_HOST,
           port: parseInt(process.env.SMTP_PORT || '587', 10),
@@ -1114,7 +1578,17 @@ router.post('/api/operations/attendance/send-email', async function (req, res) {
           from: process.env.SMTP_FROM || `"OPS Attendance" <${process.env.SMTP_USER}>`,
           to: recipientsStr,
           subject,
-          text: textReport
+          text: textReport,
+          attachments: [
+            {
+              filename: `Accounts_Attendance_${safeSite}_${sDate}_to_${eDate}.xlsx`,
+              content: Buffer.from(accountsBuf)
+            },
+            {
+              filename: `Million_Payroll_Import_${safeSite}_${sDate}_to_${eDate}.xlsx`,
+              content: Buffer.from(millionBuf)
+            }
+          ]
         });
         smtpDispatched = true;
       } catch (err) {
@@ -1134,8 +1608,8 @@ router.post('/api/operations/attendance/send-email', async function (req, res) {
       mailto_url: mailtoUrl,
       report_text: textReport,
       message: smtpDispatched
-        ? `Attendance sheet sent via SMTP directly to ${recipientsStr}!`
-        : `Attendance sheet recorded for ${recipientsStr}. Open Gmail compose to send immediately.`,
+        ? `Attendance sheet & Excel files sent via SMTP directly to ${recipientsStr}!`
+        : `Attendance sheet recorded for ${recipientsStr}. Open Gmail compose to send immediately (attach the Excel files if needed).`,
       report: dispatchPayload
     });
   } catch (error) {

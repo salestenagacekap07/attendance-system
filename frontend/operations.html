@@ -830,8 +830,10 @@
             <!-- Populated dynamically -->
           </div>
           <div style="display:flex; gap:8px; flex-wrap:wrap;">
-            <button type="button" class="btn-success" id="openEmailAccountsBtn">✉️ Send Sheet to Accounts (acctcm06@gmail.com + Others)</button>
-            <button type="button" class="btn-secondary" id="printAttendanceBtn">🖨️ Print / Save PDF (A4)</button>
+            <button type="button" class="btn-success" id="openEmailAccountsBtn">✉️ Send to Accounts (acctcm06@gmail.com + Others)</button>
+            <button type="button" class="btn-accent" id="btnDownloadAccountsExcel" title="Download 3-sheet Accounts Excel with Time In/Out, Net Hours (Excl. Break) & Advances RM">📊 Accounts Excel (.xlsx)</button>
+            <button type="button" class="btn" id="btnDownloadMillionExcel" style="background:#4f46e5; color:#fff; border:none;" title="Download Million Payroll Software import Excel (Hours excl. break, OT 1.5x/2.0x, Advances RM)">📥 Million Payroll Excel (.xlsx)</button>
+            <button type="button" class="btn-secondary" id="printAttendanceBtn">🖨️ Print / Save PDF</button>
           </div>
         </div>
 
@@ -840,10 +842,10 @@
           <!-- Populated dynamically -->
         </div>
 
-        <!-- SECTION A: Attendance Summary by Worker (with Advance Requested RM) -->
+        <!-- SECTION A: Attendance Summary by Worker (with Net Hours Excl. Break & Advance Requested RM) -->
         <div style="margin-bottom:24px;">
           <h3 style="font-size:1.05rem; font-weight:700; margin:0 0 8px; display:flex; align-items:center; gap:8px;">
-            <span>📊</span> Attendance Sheet Summary (Days Attended & Advance Requested RM)
+            <span>📊</span> Attendance Sheet Summary (Net Hours Worked Excl. Break & Advance Requested RM)
           </h3>
           <div class="table-container">
             <table>
@@ -853,18 +855,19 @@
                   <th>Code</th>
                   <th>Category</th>
                   <th style="background:#e0f2fe; color:#0369a1; font-weight:800;">Times Attended</th>
+                  <th style="background:#dbeafe; color:#1e3a8a; font-weight:800;">Hours Worked (Excl. Break) ⏱️</th>
                   <th>Normal (Mon–Sat) 🟢</th>
                   <th>Sunday ⭐</th>
                   <th>PH 🟣</th>
                   <th>Absent 🔴</th>
                   <th>Half Day 🟡</th>
                   <th>Late (h)</th>
-                  <th>OT (h) ⏱️</th>
+                  <th>OT (h)</th>
                   <th style="background:#fef3c7; color:#92400e; font-weight:800;">Advance Requested (RM) 💵</th>
                 </tr>
               </thead>
               <tbody id="attSummaryTableBody">
-                <tr><td colspan="12" style="text-align:center; padding:16px; color:#64748b;">Select a site and date range to load attendance sheet...</td></tr>
+                <tr><td colspan="13" style="text-align:center; padding:16px; color:#64748b;">Select a site and date range to load attendance sheet...</td></tr>
               </tbody>
               <tfoot id="attSummaryTableFoot" style="font-weight:800; background:#f8fafc;"></tfoot>
             </table>
@@ -875,7 +878,7 @@
         <div style="margin-bottom:24px;">
           <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px; flex-wrap:wrap; gap:8px;">
             <h3 style="font-size:1.05rem; font-weight:700; margin:0; display:flex; align-items:center; gap:8px;">
-              <span>💵</span> Cleaner Advance Requests (RM) — Included in Attendance Sheet
+              <span>💵</span> Cleaner Advance Requests (RM) — Included in Attendance Sheet & Million Payroll Export
             </h3>
             <button type="button" class="btn-secondary btn-sm" id="openAddAdvanceInlineBtn" style="border-color:#f59e0b; color:#b45309; font-weight:700;">➕ Record Advance Request (RM)</button>
           </div>
@@ -900,10 +903,10 @@
           </div>
         </div>
 
-        <!-- SECTION C: Detailed Daily Activity Records -->
+        <!-- SECTION C: Detailed Daily Activity Records (Time In, Time Out & Net Hours Excl. Break) -->
         <div>
           <h3 style="font-size:1.05rem; font-weight:700; margin:0 0 8px; display:flex; align-items:center; gap:8px;">
-            <span>📋</span> Detailed Daily Attendance Records
+            <span>📋</span> Daily Time In / Time Out & Hours Worked (Break Excluded)
           </h3>
           <div class="table-container">
             <table>
@@ -913,17 +916,18 @@
                   <th>Worker Name</th>
                   <th>Category</th>
                   <th>Status</th>
-                  <th>In Time</th>
-                  <th>Out Time</th>
-                  <th>Late Hours</th>
-                  <th>OT Hours</th>
+                  <th>Time In</th>
+                  <th>Time Out</th>
+                  <th style="background:#dbeafe; color:#1e3a8a; font-weight:800;">Hours Worked (Excl. Break)</th>
+                  <th>Late (h)</th>
+                  <th>OT (h)</th>
                   <th>Source</th>
                   <th>Remarks</th>
                   <th>Actions</th>
                 </tr>
               </thead>
               <tbody id="attSheetTableBody">
-                <tr><td colspan="11" style="text-align:center; padding:20px; color:#64748b;">Select a site and date range to view attendance sheet.</td></tr>
+                <tr><td colspan="12" style="text-align:center; padding:20px; color:#64748b;">Select a site and date range to view attendance sheet.</td></tr>
               </tbody>
             </table>
           </div>
@@ -1016,9 +1020,9 @@
           <th>Worker Name & Code</th>
           <th>Category</th>
           <th style="background:#e2e8f0;">Days Attended Breakdown</th>
+          <th style="background:#dbeafe; font-weight:800;">Hours Worked (Excl. Break)</th>
           <th>Present / Absent / Half / Leave</th>
-          <th>Late (h)</th>
-          <th>OT (h)</th>
+          <th>Late / OT (1.5x / 2.0x)</th>
           <th style="background:#fef3c7; font-weight:800;">Advance Requested (RM)</th>
           <th>Advance Details / Remarks</th>
         </tr>
@@ -1373,7 +1377,15 @@
           <textarea id="emailNotes" rows="2" placeholder="e.g. Verified by OPS Executive. Please deduct cleaner advances as listed."></textarea>
         </div>
 
-        <div id="emailPreviewBox" style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:8px; padding:12px; font-size:0.82rem; margin-bottom:16px; max-height:220px; overflow-y:auto; font-family:monospace; white-space:pre-wrap;"></div>
+        <div id="emailPreviewBox" style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:8px; padding:12px; font-size:0.82rem; margin-bottom:12px; max-height:220px; overflow-y:auto; font-family:monospace; white-space:pre-wrap;"></div>
+
+        <div style="background:#eff6ff; border:1px solid #bfdbfe; border-radius:8px; padding:10px 12px; margin-bottom:14px; font-size:0.8rem; color:#1e40af; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+          <span>📎 Need Excel attachments for Gmail? Download either sheet here first:</span>
+          <div style="display:flex; gap:6px; flex-wrap:wrap;">
+            <button type="button" class="btn-secondary btn-sm" onclick="downloadAccountsExcel()">📊 Accounts Excel</button>
+            <button type="button" class="btn-secondary btn-sm" onclick="downloadMillionExcel()" style="border-color:#4f46e5; color:#4f46e5; font-weight:700;">📥 Million Payroll Excel</button>
+          </div>
+        </div>
 
         <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
           <button type="button" class="btn-secondary" onclick="copyEmailContent()">📋 Copy Sheet Text</button>
@@ -1962,9 +1974,10 @@
         dispatchBar.style.borderWidth = highlightDispatch ? '2px' : '1px';
         dispatchBar.style.boxShadow = highlightDispatch ? '0 0 0 3px rgba(34, 197, 94, 0.25)' : 'none';
         document.getElementById('attDispatchSummary').innerHTML = `
-          <strong>✅ Attendance Sheet Ready:</strong> ${currentAttSheet.site.name} |
-          <strong>Period:</strong> <code>${currentAttSheet.start_date}</code> → <code>${currentAttSheet.end_date}</code> (${currentAttSheet.total_days}d) |
-          <strong>Total Advances:</strong> <strong style="color:#b45309;">RM ${Number(totals.total_advance_rm || 0).toFixed(2)}</strong>
+          <strong>✅ Sheet Ready:</strong> ${currentAttSheet.site.name} |
+          <code>${currentAttSheet.start_date}</code> → <code>${currentAttSheet.end_date}</code> |
+          <strong>Net Hours (Excl. Break):</strong> <strong style="color:#1e3a8a;">${Number(totals.total_net_hours || 0).toFixed(2)}h</strong> |
+          <strong>Advances:</strong> <strong style="color:#b45309;">RM ${Number(totals.total_advance_rm || 0).toFixed(2)}</strong>
         `;
 
         // Update period info banner
@@ -1973,17 +1986,17 @@
         b.innerHTML = `
           <strong>Site:</strong> ${currentAttSheet.site.name} |
           <strong>Pattern:</strong> ${currentAttSheet.site.working_days_pattern} |
-          <strong>Hours:</strong> ${currentAttSheet.site.working_time_start} - ${currentAttSheet.site.working_time_end} (${currentAttSheet.site.break_time_minutes}m unpaid break) |
-          <strong>Public Holidays in Period:</strong> ${currentAttSheet.public_holidays.length} PH day(s) |
-          <strong>Total Active Workers:</strong> ${currentAttSheet.workers.length}
+          <strong>Shift:</strong> ${currentAttSheet.site.working_time_start} - ${currentAttSheet.site.working_time_end} (<strong>${currentAttSheet.site.break_time_minutes ?? 60}m unpaid break excluded</strong>) |
+          <strong>Public Holidays:</strong> ${currentAttSheet.public_holidays.length} PH day(s) |
+          <strong>Workers:</strong> ${currentAttSheet.workers.length}
         `;
 
-        // 1. Render Attendance Summary (with Advance Requested RM)
+        // 1. Render Attendance Summary (with Net Hours Excl. Break & Advance Requested RM)
         const summaryTbody = document.getElementById('attSummaryTableBody');
         const summaryTfoot = document.getElementById('attSummaryTableFoot');
         const summaries = currentAttSheet.workers_summary || [];
         if (!summaries.length) {
-          summaryTbody.innerHTML = '<tr><td colspan="12" style="text-align:center; padding:16px; color:#64748b;">No workers assigned to this site.</td></tr>';
+          summaryTbody.innerHTML = '<tr><td colspan="13" style="text-align:center; padding:16px; color:#64748b;">No workers assigned to this site.</td></tr>';
           summaryTfoot.innerHTML = '';
         } else {
           summaryTbody.innerHTML = summaries.map(s => `
@@ -1996,13 +2009,20 @@
                   ⭐ ${s.times_attended} Days
                 </span>
               </td>
+              <td style="background:#eff6ff; font-weight:800; color:#1e3a8a;">
+                ${Number(s.total_net_hours || 0).toFixed(2)}h
+                ${s.missing_out_days > 0 ? `<div style="font-size:0.7rem; font-weight:700; color:#d97706;">⚠️ ${s.missing_out_days}d missing Out</div>` : ''}
+              </td>
               <td>${s.normal_days}d</td>
               <td>${s.sunday_work_count > 0 ? `<span style="color:#d97706; font-weight:700;">+${s.sunday_work_count} Sun</span>` : '0'}</td>
               <td>${s.ph_work_count > 0 ? `<span style="color:#7c3aed; font-weight:700;">+${s.ph_work_count} PH</span>` : '0'}</td>
               <td>${s.absent_count > 0 ? `<span style="color:#dc2626; font-weight:700;">${s.absent_count}d</span>` : '0'}</td>
               <td>${s.half_day_count > 0 ? `<span style="color:#d97706; font-weight:700;">${s.half_day_count}d</span>` : '0'}</td>
               <td>${s.total_late_hours > 0 ? `<span style="color:#dc2626; font-weight:700;">${s.total_late_hours}h</span>` : '0h'}</td>
-              <td><strong>${s.total_ot_hours}h</strong></td>
+              <td>
+                <strong>${s.total_ot_hours}h</strong>
+                ${(s.ot_15_hours > 0 || s.ot_20_hours > 0) ? `<div style="font-size:0.7rem; color:#64748b;">1.5x:${s.ot_15_hours}h | 2.0x:${s.ot_20_hours}h</div>` : ''}
+              </td>
               <td style="background:#fffbeb; font-weight:800; color:${s.advance_total_rm > 0 ? '#b45309' : '#64748b'};">
                 RM ${Number(s.advance_total_rm || 0).toFixed(2)}
                 ${s.advance_count > 0 ? `<div style="font-size:0.72rem; font-weight:600; color:#92400e;">(${s.advance_count} req)</div>` : ''}
@@ -2014,6 +2034,7 @@
             <tr>
               <td colspan="3">SITE TOTALS (${summaries.length} Worker${summaries.length === 1 ? '' : 's'})</td>
               <td style="background:#dcfce7; color:#166534;">${totals.total_attended_days} Days</td>
+              <td style="background:#dbeafe; color:#1e3a8a; font-size:1.02rem;">${Number(totals.total_net_hours || 0).toFixed(2)}h</td>
               <td colspan="3"></td>
               <td style="color:#dc2626;">${totals.total_absent_days}d</td>
               <td style="color:#d97706;">${totals.total_half_days}d</td>
@@ -2054,10 +2075,10 @@
           `;
         }
 
-        // 3. Render Detailed Daily Records
+        // 3. Render Detailed Daily Records (Time In, Time Out & Hours Worked Excl. Break)
         const tbody = document.getElementById('attSheetTableBody');
         if (!currentAttSheet.records || !currentAttSheet.records.length) {
-          tbody.innerHTML = '<tr><td colspan="11" style="text-align:center; padding:20px; color:#64748b;">No daily attendance records for ' + currentAttSheet.start_date + ' to ' + currentAttSheet.end_date + '. Click "⚡ Create Attendance Sheet" above to populate scheduled working days!</td></tr>';
+          tbody.innerHTML = '<tr><td colspan="12" style="text-align:center; padding:20px; color:#64748b;">No daily attendance records for ' + currentAttSheet.start_date + ' to ' + currentAttSheet.end_date + '. Click "⚡ Create Attendance Sheet" above to populate scheduled working days!</td></tr>';
           return;
         }
 
@@ -2075,14 +2096,25 @@
           const srcLabel = r.source === 'pic_phone' ? '📱 PIC Phone' : (r.source === 'ops_schedule' ? '⚡ Scheduled' : '✍️ Manual');
           const safeRemarks = String(r.remarks || '').replace(/'/g, "\\'");
 
+          let netHoursCell = '<span style="color:#94a3b8;">0.00h</span>';
+          if (r.missing_out) {
+            netHoursCell = '<span class="badge badge-halfday" title="Add Time Out to calculate net hours">⏳ Pending Out</span>';
+          } else if (Number(r.net_hours_worked || 0) > 0) {
+            const brkTag = r.break_deducted_minutes > 0
+              ? `<div style="font-size:0.7rem; color:#64748b;">-${r.break_deducted_minutes}m break</div>`
+              : '';
+            netHoursCell = `<strong style="color:#1e3a8a; font-size:0.92rem;">${Number(r.net_hours_worked).toFixed(2)}h</strong>${brkTag}`;
+          }
+
           return `
             <tr>
               <td><strong>${r.attendance_date.substring(0, 10)}</strong></td>
               <td><strong>${w.name}</strong></td>
               <td><span class="badge ${w.worker_type === 'Cleaner' ? 'badge-monthly' : 'badge-daily'}">${w.worker_type}</span></td>
               <td><span class="badge ${badgeClass}">${r.status}</span></td>
-              <td>${r.in_time || '—'}</td>
-              <td>${r.out_time || '—'}</td>
+              <td><strong>${r.in_time || '—'}</strong></td>
+              <td>${r.out_time ? `<strong>${r.out_time}</strong>` : (r.missing_out ? '<span style="color:#d97706; font-weight:700;">Missing</span>' : '—')}</td>
+              <td style="background:#eff6ff;">${netHoursCell}</td>
               <td>${r.late_hours > 0 ? `<span style="color:#dc2626; font-weight:700;">${r.late_hours}h</span>` : '0h'}</td>
               <td>${r.ot_hours > 0 ? `<span style="color:#7c3aed; font-weight:700;">${r.ot_hours}h</span>` : '0h'}</td>
               <td><span style="font-size:0.75rem; color:#475569;">${srcLabel}</span></td>
@@ -2291,6 +2323,38 @@
     });
 
     // ==========================================
+    // EXCEL EXPORTS: ACCOUNTS SHEET & MILLION PAYROLL FORMAT
+    // ==========================================
+    window.downloadAccountsExcel = function() {
+      const siteId = document.getElementById('attSiteSelect').value;
+      const startDate = document.getElementById('attStartDate').value;
+      const endDate = document.getElementById('attEndDate').value;
+      if (!siteId || !startDate || !endDate) {
+        alert('Please select a site and date range first.');
+        return;
+      }
+      const url = `/api/operations/attendance/export-accounts-excel?site_id=${encodeURIComponent(siteId)}&start_date=${encodeURIComponent(startDate)}&end_date=${encodeURIComponent(endDate)}`;
+      window.location.href = url;
+      showToast('📊 Downloading Accounts Attendance & Advances Excel (.xlsx)...');
+    };
+
+    window.downloadMillionExcel = function() {
+      const siteId = document.getElementById('attSiteSelect').value;
+      const startDate = document.getElementById('attStartDate').value;
+      const endDate = document.getElementById('attEndDate').value;
+      if (!siteId || !startDate || !endDate) {
+        alert('Please select a site and date range first.');
+        return;
+      }
+      const url = `/api/operations/attendance/export-million-excel?site_id=${encodeURIComponent(siteId)}&start_date=${encodeURIComponent(startDate)}&end_date=${encodeURIComponent(endDate)}`;
+      window.location.href = url;
+      showToast('📥 Downloading Million Payroll Import Excel (.xlsx)...');
+    };
+
+    document.getElementById('btnDownloadAccountsExcel').addEventListener('click', window.downloadAccountsExcel);
+    document.getElementById('btnDownloadMillionExcel').addEventListener('click', window.downloadMillionExcel);
+
+    // ==========================================
     // PRINT / SAVE PDF ATTENDANCE SHEET (A4 LANDSCAPE)
     // ==========================================
     document.getElementById('printAttendanceBtn').addEventListener('click', () => {
@@ -2309,7 +2373,7 @@
       document.getElementById('printMetaStrip').innerHTML = `
         <div><strong>Site Name:</strong> ${currentAttSheet.site.name}</div>
         <div><strong>Date Range:</strong> ${currentAttSheet.start_date} to ${currentAttSheet.end_date} (${currentAttSheet.total_days} days)</div>
-        <div><strong>Work Pattern:</strong> ${currentAttSheet.site.working_days_pattern} (${currentAttSheet.site.working_time_start} - ${currentAttSheet.site.working_time_end})</div>
+        <div><strong>Work Pattern:</strong> ${currentAttSheet.site.working_days_pattern} (${currentAttSheet.site.working_time_start} - ${currentAttSheet.site.working_time_end}, ${currentAttSheet.site.break_time_minutes ?? 60}m break excl.)</div>
         <div><strong>Public Holidays:</strong> ${currentAttSheet.public_holidays.length} PH day(s)</div>
       `;
 
@@ -2322,9 +2386,9 @@
           <div class="print-sum-lbl">Total Days Attended</div>
           <div class="print-sum-val" style="color:#16a34a;">${totals.total_attended_days || 0}</div>
         </div>
-        <div class="print-sum-box">
-          <div class="print-sum-lbl">Absent / Half Days</div>
-          <div class="print-sum-val" style="color:#dc2626;">${totals.total_absent_days || 0} / ${totals.total_half_days || 0}</div>
+        <div class="print-sum-box" style="background:#dbeafe; border-color:#1e3a8a;">
+          <div class="print-sum-lbl" style="color:#1e3a8a;">Hours Worked (Excl. Break)</div>
+          <div class="print-sum-val" style="color:#1e3a8a;">${Number(totals.total_net_hours || 0).toFixed(2)}h</div>
         </div>
         <div class="print-sum-box">
           <div class="print-sum-lbl">Total OT / Late Hours</div>
@@ -2345,9 +2409,9 @@
             <td><strong>${idx + 1}. ${w.worker_name}</strong> (${w.employee_code || '—'})</td>
             <td>${w.worker_type}</td>
             <td style="font-weight:700;">${w.days_formula || (w.times_attended + ' Days')}</td>
+            <td style="font-weight:800; color:#1e3a8a;">${Number(w.total_net_hours || 0).toFixed(2)}h</td>
             <td>${w.present_count} Pres | ${w.absent_count} Abs | ${w.half_day_count} Half | ${w.leave_count} Leave</td>
-            <td>${w.total_late_hours}h</td>
-            <td>${w.total_ot_hours}h</td>
+            <td>Late: ${w.total_late_hours}h | OT: ${w.total_ot_hours}h (1.5x:${w.ot_15_hours}h, 2.0x:${w.ot_20_hours}h)</td>
             <td style="font-weight:800; color:${w.advance_total_rm > 0 ? '#92400e' : '#64748b'};">RM ${Number(w.advance_total_rm || 0).toFixed(2)}</td>
             <td style="font-size:7.5pt;">${advNote}</td>
           </tr>
@@ -2358,9 +2422,9 @@
         <tr>
           <td colspan="2">TOTALS (${summaries.length} Workers)</td>
           <td>${totals.total_attended_days || 0} Days Attended</td>
+          <td style="font-size:10pt; font-weight:800; color:#1e3a8a;">${Number(totals.total_net_hours || 0).toFixed(2)}h</td>
           <td>${totals.total_absent_days || 0} Abs | ${totals.total_half_days || 0} Half | ${totals.total_leave_days || 0} Leave</td>
-          <td>${totals.total_late_hours || 0}h</td>
-          <td>${totals.total_ot_hours || 0}h</td>
+          <td>Late: ${totals.total_late_hours || 0}h | OT: ${totals.total_ot_hours || 0}h</td>
           <td style="font-size:10pt; font-weight:800; color:#92400e;">RM ${Number(totals.total_advance_rm || 0).toFixed(2)}</td>
           <td>${totals.total_advance_count || 0} advance request(s)</td>
         </tr>
@@ -2441,23 +2505,37 @@
       const site = currentAttSheet.site;
       const totals = currentAttSheet.totals || {};
       const summaries = currentAttSheet.workers_summary || [];
+      const records = currentAttSheet.records || [];
       const advances = currentAttSheet.advances || [];
+      const wMap = {};
+      (currentAttSheet.workers || []).forEach(w => { wMap[w.id] = w; });
 
-      let summaryTxt = `SITE ATTENDANCE SHEET & ADVANCE REQUESTS — ${site.name.toUpperCase()}\n`;
+      let summaryTxt = `SITE ATTENDANCE SHEET, HOURS & ADVANCES — ${site.name.toUpperCase()}\n`;
       summaryTxt += `Period: ${currentAttSheet.start_date} to ${currentAttSheet.end_date} (${currentAttSheet.total_days} calendar days)\n`;
-      summaryTxt += `Work Pattern: ${site.working_days_pattern} (${site.working_time_start} - ${site.working_time_end})\n`;
+      summaryTxt += `Shift Pattern: ${site.working_days_pattern} (${site.working_time_start} - ${site.working_time_end}, ${site.break_time_minutes ?? 60}m unpaid break EXCLUDED)\n`;
       summaryTxt += `Recipients: ${emailRecipients.join(', ') || 'acctcm06@gmail.com'}\n`;
-      summaryTxt += `Total Workers: ${summaries.length} | Total Days Attended: ${totals.total_attended_days || 0} | Total OT: ${totals.total_ot_hours || 0}h\n`;
+      summaryTxt += `Total Workers: ${summaries.length} | Days Attended: ${totals.total_attended_days || 0} | TOTAL HOURS WORKED (EXCL. BREAK): ${Number(totals.total_net_hours || 0).toFixed(2)}h\n`;
       summaryTxt += `>>> TOTAL ADVANCE REQUESTED: RM ${Number(totals.total_advance_rm || 0).toFixed(2)} (${totals.total_advance_count || 0} request(s)) <<<\n\n`;
-      summaryTxt += `WORKERS ATTENDANCE & ADVANCE BREAKDOWN:\n`;
+      summaryTxt += `WORKERS SUMMARY (HOURS EXCL. BREAK & ADVANCES):\n`;
 
       summaries.forEach((w, i) => {
-        summaryTxt += `${i + 1}. ${w.worker_name} (${w.employee_code || '—'}) [${w.worker_type}]: ${w.days_formula} | Abs: ${w.absent_count}d | Late: ${w.total_late_hours}h | OT: ${w.total_ot_hours}h | Advance: RM ${Number(w.advance_total_rm || 0).toFixed(2)}\n`;
+        summaryTxt += `${i + 1}. ${w.worker_name} (${w.employee_code || '—'}) [${w.worker_type}]: ${w.days_formula} | Net Hours: ${Number(w.total_net_hours || 0).toFixed(2)}h | Abs: ${w.absent_count}d | Late: ${w.total_late_hours}h | OT 1.5x: ${w.ot_15_hours}h | OT 2.0x: ${w.ot_20_hours}h | Advance: RM ${Number(w.advance_total_rm || 0).toFixed(2)}\n`;
       });
+
+      if (records.length > 0) {
+        summaryTxt += `\nDAILY TIME IN / TIME OUT & HOURS WORKED (EXCL. BREAK):\n`;
+        records.forEach(r => {
+          const w = wMap[r.worker_id] || { name: 'Worker #' + r.worker_id, employee_code: '' };
+          const inStr = r.in_time || '--:--';
+          const outStr = r.out_time || (r.missing_out ? 'MISSING' : '--:--');
+          const hrsStr = r.missing_out ? 'Pending Out' : `${Number(r.net_hours_worked || 0).toFixed(2)}h`;
+          summaryTxt += `${r.attendance_date} | ${w.name} (${w.employee_code || '—'}) | ${r.status} | In: ${inStr} | Out: ${outStr} | Net: ${hrsStr}\n`;
+        });
+      }
 
       if (advances.length > 0) {
         summaryTxt += `\nITEMIZED ADVANCE REQUESTS:\n`;
-        advances.forEach((a, i) => {
+        advances.forEach(a => {
           summaryTxt += `- ${a.request_date} | ${a.worker_name}: RM ${Number(a.amount).toFixed(2)}${a.remarks ? ` (${a.remarks})` : ''}\n`;
         });
       }
@@ -2475,8 +2553,9 @@
         emailRecipients = ['acctcm06@gmail.com'];
       }
       const siteName = currentAttSheet.site.name;
+      const totalHrs = Number(currentAttSheet.totals?.total_net_hours || 0).toFixed(2);
       const totalAdv = Number(currentAttSheet.totals?.total_advance_rm || 0);
-      document.getElementById('emailSubject').value = `Attendance Sheet & Advances: ${siteName} (${currentAttSheet.start_date} to ${currentAttSheet.end_date})${totalAdv > 0 ? ` [Advances: RM ${totalAdv.toFixed(2)}]` : ''}`;
+      document.getElementById('emailSubject').value = `Attendance Sheet, Hours & Advances: ${siteName} (${currentAttSheet.start_date} to ${currentAttSheet.end_date}) [${totalHrs}h${totalAdv > 0 ? ` | Advances: RM ${totalAdv.toFixed(2)}` : ''}]`;
       renderEmailChips();
       openModal('emailModal');
     });
