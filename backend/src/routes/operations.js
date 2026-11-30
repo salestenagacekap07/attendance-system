@@ -707,7 +707,8 @@ function timeToMinutes(tStr) {
 router.get('/api/operations/sites', async function (_req, res) {
   try {
     const query = `
-      SELECT s.id, s.name, s.state, s.client_id, s.latitude, s.longitude, s.radius_meters,
+      SELECT s.id, s.name, s.state, COALESCE(s.site_type, 'external') AS site_type,
+             s.client_id, s.latitude, s.longitude, s.radius_meters,
              s.pic_name, s.pic_phone, s.pic_email, s.opening_date,
              s.working_days_pattern, s.working_time_start, s.working_time_end,
              s.break_time_minutes, s.allowed_worker_types, s.landscaper_salary_type,
@@ -730,6 +731,7 @@ router.post('/api/operations/sites', async function (req, res) {
     const {
       name,
       state = 'Selangor',
+      site_type = 'external',
       pic_name,
       pic_phone,
       pic_email,
@@ -745,9 +747,16 @@ router.post('/api/operations/sites', async function (req, res) {
       landscaper_salary_type = 'monthly'
     } = req.body || {};
 
-    if (!name || !pic_name || !pic_phone || !pic_email || !opening_date || latitude === undefined || longitude === undefined) {
+    const normalizedSiteType = String(site_type || 'external').toLowerCase() === 'internal' ? 'internal' : 'external';
+    const isInternal = normalizedSiteType === 'internal';
+    const hasLat = latitude !== undefined && latitude !== null && String(latitude).trim() !== '';
+    const hasLon = longitude !== undefined && longitude !== null && String(longitude).trim() !== '';
+
+    if (!name || !pic_name || !pic_phone || !pic_email || !opening_date || (!isInternal && (!hasLat || !hasLon))) {
       return res.status(400).json({
-        error: 'Required fields missing: Site Name, PIC Name, PIC Phone, PIC Email, Opening Date, Latitude, Longitude.'
+        error: isInternal
+          ? 'Required fields missing: Site Name, PIC Name, PIC Phone, PIC Email, Opening Date.'
+          : 'Required fields missing: Site Name, PIC Name, PIC Phone, PIC Email, Opening Date, Latitude, Longitude.'
       });
     }
 
@@ -759,14 +768,17 @@ router.post('/api/operations/sites', async function (req, res) {
     const clientRes = await pool.query('SELECT id FROM clients LIMIT 1');
     const clientId = clientRes.rows[0]?.id || 1;
 
+    const latVal = isInternal ? (hasLat ? Number(latitude) : null) : Number(latitude);
+    const lonVal = isInternal ? (hasLon ? Number(longitude) : null) : Number(longitude);
+
     const insertSql = `
       INSERT INTO sites (
-        client_id, name, state, latitude, longitude, radius_meters,
+        client_id, name, state, site_type, latitude, longitude, radius_meters,
         pic_name, pic_phone, pic_email, opening_date,
         working_days_pattern, working_time_start, working_time_end,
         break_time_minutes, allowed_worker_types, landscaper_salary_type
       )
-      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
+      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)
       RETURNING *
     `;
 
@@ -774,8 +786,9 @@ router.post('/api/operations/sites', async function (req, res) {
       clientId,
       name.trim(),
       (state && String(state).trim()) ? String(state).trim() : 'Selangor',
-      Number(latitude),
-      Number(longitude),
+      normalizedSiteType,
+      latVal,
+      lonVal,
       Number(radius_meters) || 150,
       pic_name.trim(),
       cleanPhone,
@@ -813,6 +826,7 @@ router.put('/api/operations/sites/:id', async function (req, res) {
     const {
       name,
       state,
+      site_type,
       pic_name,
       pic_phone,
       pic_email,
@@ -829,37 +843,46 @@ router.put('/api/operations/sites/:id', async function (req, res) {
     } = req.body || {};
 
     const cleanPhone = pic_phone ? normalizeWhatsAppNumber(pic_phone) : null;
+    const normalizedSiteType = site_type !== undefined
+      ? (String(site_type).toLowerCase() === 'internal' ? 'internal' : 'external')
+      : null;
+
+    const hasLat = latitude !== undefined && latitude !== null && String(latitude).trim() !== '';
+    const hasLon = longitude !== undefined && longitude !== null && String(longitude).trim() !== '';
+    const clearCoords = normalizedSiteType === 'internal' && !hasLat && !hasLon;
 
     const updateSql = `
       UPDATE sites
       SET name = COALESCE($1, name),
           state = COALESCE($2, state),
-          pic_name = COALESCE($3, pic_name),
-          pic_phone = COALESCE($4, pic_phone),
-          pic_email = COALESCE($5, pic_email),
-          opening_date = COALESCE($6, opening_date),
-          latitude = COALESCE($7, latitude),
-          longitude = COALESCE($8, longitude),
-          radius_meters = COALESCE($9, radius_meters),
-          working_days_pattern = COALESCE($10, working_days_pattern),
-          working_time_start = COALESCE($11, working_time_start),
-          working_time_end = COALESCE($12, working_time_end),
-          break_time_minutes = COALESCE($13, break_time_minutes),
-          allowed_worker_types = COALESCE($14, allowed_worker_types),
-          landscaper_salary_type = COALESCE($15, landscaper_salary_type)
-      WHERE id = $16
+          site_type = COALESCE($3, site_type),
+          pic_name = COALESCE($4, pic_name),
+          pic_phone = COALESCE($5, pic_phone),
+          pic_email = COALESCE($6, pic_email),
+          opening_date = COALESCE($7, opening_date),
+          latitude = CASE WHEN $17::boolean THEN NULL ELSE COALESCE($8, latitude) END,
+          longitude = CASE WHEN $17::boolean THEN NULL ELSE COALESCE($9, longitude) END,
+          radius_meters = COALESCE($10, radius_meters),
+          working_days_pattern = COALESCE($11, working_days_pattern),
+          working_time_start = COALESCE($12, working_time_start),
+          working_time_end = COALESCE($13, working_time_end),
+          break_time_minutes = COALESCE($14, break_time_minutes),
+          allowed_worker_types = COALESCE($15, allowed_worker_types),
+          landscaper_salary_type = COALESCE($16, landscaper_salary_type)
+      WHERE id = $18
       RETURNING *
     `;
 
     const { rows } = await pool.query(updateSql, [
       name ? name.trim() : null,
       state ? String(state).trim() : null,
+      normalizedSiteType,
       pic_name ? pic_name.trim() : null,
       cleanPhone,
       pic_email ? pic_email.trim() : null,
       opening_date || null,
-      latitude !== undefined ? Number(latitude) : null,
-      longitude !== undefined ? Number(longitude) : null,
+      hasLat ? Number(latitude) : null,
+      hasLon ? Number(longitude) : null,
       radius_meters !== undefined ? Number(radius_meters) : null,
       working_days_pattern || null,
       working_time_start || null,
@@ -867,6 +890,7 @@ router.put('/api/operations/sites/:id', async function (req, res) {
       break_time_minutes !== undefined ? Number(break_time_minutes) : null,
       allowed_worker_types ? JSON.stringify(allowed_worker_types) : null,
       landscaper_salary_type || null,
+      clearCoords,
       Number(id)
     ]);
 
@@ -876,10 +900,16 @@ router.put('/api/operations/sites/:id', async function (req, res) {
 
     // Sync PIC record
     if (pic_name || cleanPhone) {
-      await pool.query(
+      const picUpdate = await pool.query(
         `UPDATE pics SET name = COALESCE($1, name), whatsapp_number = COALESCE($2, whatsapp_number) WHERE site_id = $3`,
         [pic_name ? pic_name.trim() : null, cleanPhone, Number(id)]
       );
+      if (picUpdate.rowCount === 0 && cleanPhone) {
+        await pool.query(
+          `INSERT INTO pics (site_id, name, whatsapp_number) VALUES ($1, $2, $3)`,
+          [Number(id), (pic_name || rows[0].pic_name || 'OPS PIC').trim(), cleanPhone]
+        );
+      }
     }
 
     return res.json(rows[0]);
@@ -913,7 +943,8 @@ router.get('/api/operations/workers', async function (req, res) {
     let query = `
       SELECT c.id, c.site_id, c.name, c.employee_code, c.phone, c.status,
              c.worker_type, c.salary_type, c.base_salary, c.created_at,
-             s.name AS site_name, s.working_days_pattern, s.working_time_start, s.working_time_end
+             s.name AS site_name, COALESCE(s.site_type, 'external') AS site_type,
+             s.working_days_pattern, s.working_time_start, s.working_time_end
       FROM cleaners c
       JOIN sites s ON s.id = c.site_id
       WHERE 1=1
@@ -950,7 +981,9 @@ router.post('/api/operations/workers', async function (req, res) {
       return res.status(400).json({ error: 'Site, Worker Name, and Employee Code are required.' });
     }
 
-    const type = ['Cleaner', 'General Worker', 'Landscaper'].includes(worker_type) ? worker_type : 'Cleaner';
+    const type = ['Cleaner', 'General Worker', 'Landscaper', 'Internal Cleaner', 'Driver'].includes(worker_type)
+      ? worker_type
+      : 'Cleaner';
 
     // Worker salary basis: OPS can configure Monthly or Daily for any worker
     let enforcedSalaryType = 'monthly';
@@ -1743,9 +1776,11 @@ router.get('/api/operations/attendance', async function (req, res) {
     const { site_id, status, date, search } = req.query;
     let query = `
       SELECT ci.id, ci.cleaner_id, ci.site_id, ci.status, ci.action_type, ci.remark,
-             ci.distance_meters, ci.created_at, ci.decided_at, ci.approval_token,
+             ci.distance_meters, ci.latitude, ci.longitude, ci.location_address,
+             ci.created_at, ci.decided_at, ci.approval_token,
+             (ci.photo_data IS NOT NULL) AS has_photo,
              cl.name AS cleaner_name, cl.employee_code, cl.worker_type,
-             s.name AS site_name,
+             s.name AS site_name, COALESCE(s.site_type, 'external') AS site_type,
              COALESCE(s.pic_name, p.name) AS pic_name,
              COALESCE(s.pic_phone, p.whatsapp_number) AS pic_whatsapp
       FROM checkins ci
@@ -1779,6 +1814,91 @@ router.get('/api/operations/attendance', async function (req, res) {
     return res.json({ rows });
   } catch (error) {
     console.error('Error in /api/operations/attendance', error);
+    return res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+// Internal Cleaners & Drivers Location Log (Read-Only View — Timemark-style Address & GPS)
+router.get('/api/operations/internal-locations', async function (req, res) {
+  try {
+    const { site_id, worker_id, action_type, status, start_date, end_date, search } = req.query;
+    let query = `
+      SELECT ci.id, ci.cleaner_id, ci.site_id, ci.status, ci.action_type, ci.remark,
+             ci.latitude, ci.longitude, ci.location_address,
+             ci.created_at, ci.decided_at, ci.approval_token,
+             (ci.photo_data IS NOT NULL) AS has_photo,
+             cl.name AS cleaner_name, cl.employee_code, cl.worker_type,
+             s.name AS site_name, COALESCE(s.site_type, 'external') AS site_type,
+             COALESCE(s.pic_name, p.name) AS pic_name,
+             COALESCE(s.pic_phone, p.whatsapp_number) AS pic_whatsapp
+      FROM checkins ci
+      JOIN cleaners cl ON cl.id = ci.cleaner_id
+      JOIN sites s ON s.id = ci.site_id
+      LEFT JOIN pics p ON p.id = ci.pic_id
+      WHERE COALESCE(s.site_type, 'external') = 'internal'
+    `;
+    const params = [];
+
+    if (site_id) {
+      params.push(Number(site_id));
+      query += ` AND ci.site_id = $${params.length}`;
+    }
+    if (worker_id) {
+      params.push(Number(worker_id));
+      query += ` AND ci.cleaner_id = $${params.length}`;
+    }
+    if (action_type) {
+      params.push(action_type);
+      query += ` AND ci.action_type = $${params.length}`;
+    }
+    if (status) {
+      params.push(status);
+      query += ` AND ci.status = $${params.length}`;
+    }
+    if (start_date) {
+      params.push(start_date);
+      query += ` AND DATE(ci.created_at AT TIME ZONE 'Asia/Kuala_Lumpur') >= $${params.length}::date`;
+    }
+    if (end_date) {
+      params.push(end_date);
+      query += ` AND DATE(ci.created_at AT TIME ZONE 'Asia/Kuala_Lumpur') <= $${params.length}::date`;
+    }
+    if (search) {
+      params.push(`%${search.trim()}%`);
+      query += ` AND (cl.name ILIKE $${params.length} OR cl.employee_code ILIKE $${params.length} OR COALESCE(ci.location_address, '') ILIKE $${params.length})`;
+    }
+
+    query += ' ORDER BY ci.created_at DESC LIMIT 300';
+
+    const { rows } = await pool.query(query, params);
+    return res.json({ rows });
+  } catch (error) {
+    console.error('Error in /api/operations/internal-locations', error);
+    return res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+// Fetch single check-in selfie + location metadata for Timemark-style preview modal
+router.get('/api/operations/checkin-photo/:id', async function (req, res) {
+  try {
+    const id = Number(req.params.id);
+    if (!id) return res.status(400).json({ error: 'Invalid check-in ID' });
+
+    const { rows } = await pool.query(
+      `SELECT ci.id, ci.photo_data, ci.latitude, ci.longitude, ci.location_address,
+              ci.action_type, ci.status, ci.remark, ci.created_at,
+              cl.name AS cleaner_name, cl.employee_code, cl.worker_type,
+              s.name AS site_name, COALESCE(s.site_type, 'external') AS site_type
+       FROM checkins ci
+       JOIN cleaners cl ON cl.id = ci.cleaner_id
+       JOIN sites s ON s.id = ci.site_id
+       WHERE ci.id = $1`,
+      [id]
+    );
+    if (rows.length === 0) return res.status(404).json({ error: 'Check-in not found' });
+    return res.json(rows[0]);
+  } catch (error) {
+    console.error('Error in /api/operations/checkin-photo/:id', error);
     return res.status(500).json({ error: 'Internal server error' });
   }
 });

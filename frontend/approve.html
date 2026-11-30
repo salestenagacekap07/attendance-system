@@ -350,11 +350,25 @@
         if (data.status === 'approved') statusBadge = '<span class="badge badge-approved">Approved ✅</span>';
         if (data.status === 'rejected') statusBadge = '<span class="badge badge-rejected">Rejected ❌</span>';
 
+        const isInternal = (data.site_type || 'external') === 'internal';
+        const hasCoords = data.latitude !== null && data.latitude !== undefined && data.longitude !== null && data.longitude !== undefined;
+        const latStr = hasCoords ? Number(data.latitude).toFixed(6) : '';
+        const lonStr = hasCoords ? Number(data.longitude).toFixed(6) : '';
+        const mapsUrl = hasCoords ? `https://maps.google.com/?q=${latStr},${lonStr}` : '';
+        const formattedTimeStr = formatTime(data.created_at);
+
         detailsEl.innerHTML = `
           ${data.photo_data ? `
-            <div class="photo-container">
+            <div class="photo-container" style="position:relative;">
               <img src="${data.photo_data}" alt="Cleaner Verification Photo" />
-              <div class="photo-caption">📸 Live Selfie Verification</div>
+              ${isInternal && hasCoords ? `
+                <div style="position:absolute; left:0; right:0; bottom:24px; background:rgba(15,23,42,0.78); color:#f8fafc; padding:8px 10px; text-align:left; font-size:0.74rem; line-height:1.35; border-bottom-left-radius:8px; border-bottom-right-radius:8px;">
+                  <div style="font-weight:700; color:#38bdf8;">🕒 ${formattedTimeStr} &bull; ${isTimeOut ? 'TIME OUT' : 'TIME IN'}</div>
+                  ${data.location_address ? `<div style="margin-top:2px;">📍 ${data.location_address}</div>` : ''}
+                  <div style="color:#cbd5e1; font-family:monospace; margin-top:2px;">🌐 ${latStr}, ${lonStr}</div>
+                </div>
+              ` : ''}
+              <div class="photo-caption">📸 Live Selfie Verification${isInternal ? ' (Timemark Stamp)' : ''}</div>
             </div>
           ` : ''}
 
@@ -364,21 +378,34 @@
               <span class="info-value">${actionBadge}</span>
             </div>
             <div class="info-row">
-              <span class="info-label">Cleaner</span>
-              <span class="info-value">${data.cleaner_name} ${data.employee_code ? `(${data.employee_code})` : ''}</span>
+              <span class="info-label">${isInternal ? 'Staff' : 'Cleaner'}</span>
+              <span class="info-value">${data.cleaner_name} ${data.employee_code ? `(${data.employee_code})` : ''}${data.worker_type ? `<div style="font-size:0.78rem; color:#64748b; font-weight:500;">${data.worker_type}</div>` : ''}</span>
             </div>
             <div class="info-row">
-              <span class="info-label">Site</span>
-              <span class="info-value">${data.site_name}</span>
+              <span class="info-label">${isInternal ? 'Company / Group' : 'Site'}</span>
+              <span class="info-value">${data.site_name}${isInternal ? ' <span class="badge" style="background:#e0e7ff; color:#3730a3; margin-left:4px;">Internal</span>' : ''}</span>
             </div>
             <div class="info-row">
               <span class="info-label">Timestamp</span>
-              <span class="info-value">${formatTime(data.created_at)}</span>
+              <span class="info-value">${formattedTimeStr}</span>
             </div>
-            <div class="info-row">
-              <span class="info-label">GPS Distance</span>
-              <span class="info-value">${Math.round(data.distance_meters)}m from site</span>
-            </div>
+            ${isInternal ? `
+              <div class="info-row" style="align-items:flex-start;">
+                <span class="info-label">📍 Address</span>
+                <span class="info-value" style="font-size:0.86rem; line-height:1.4;">${data.location_address || 'Address unavailable (see GPS below)'}</span>
+              </div>
+              <div class="info-row">
+                <span class="info-label">🌐 GPS Location</span>
+                <span class="info-value" style="font-size:0.82rem;">
+                  ${hasCoords ? `<code>${latStr}, ${lonStr}</code><br/><a href="${mapsUrl}" target="_blank" rel="noopener" style="color:#2563eb; text-decoration:none; font-weight:700;">🗺️ Open in Google Maps &rarr;</a>` : '—'}
+                </span>
+              </div>
+            ` : `
+              <div class="info-row">
+                <span class="info-label">GPS Distance</span>
+                <span class="info-value">${Math.round(data.distance_meters)}m from site</span>
+              </div>
+            `}
             <div class="info-row">
               <span class="info-label">Status</span>
               <span class="info-value">${statusBadge}</span>

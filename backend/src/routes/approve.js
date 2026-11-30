@@ -16,7 +16,9 @@ router.get('/api/checkin-info', async (req, res) => {
     const result = await pool.query(
       `SELECT ci.id, ci.status, ci.created_at, ci.distance_meters, ci.photo_data,
               ci.action_type, ci.remark, ci.device_id,
-              cl.name AS cleaner_name, cl.employee_code, s.name AS site_name
+              ci.latitude, ci.longitude, ci.location_address,
+              cl.name AS cleaner_name, cl.employee_code, cl.worker_type,
+              s.name AS site_name, COALESCE(s.site_type, 'external') AS site_type
        FROM checkins ci
        JOIN cleaners cl ON cl.id = ci.cleaner_id
        JOIN sites s ON s.id = ci.site_id

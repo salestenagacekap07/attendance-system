@@ -17,7 +17,12 @@ async function migrate() {
       'ALTER TABLE sites ADD COLUMN IF NOT EXISTS break_time_minutes INTEGER DEFAULT 60;',
       'ALTER TABLE sites ADD COLUMN IF NOT EXISTS allowed_worker_types JSONB DEFAULT \'["Cleaner", "General Worker", "Landscaper"]\'::jsonb;',
       'ALTER TABLE sites ADD COLUMN IF NOT EXISTS landscaper_salary_type TEXT DEFAULT \'monthly\';',
-      'ALTER TABLE sites ADD COLUMN IF NOT EXISTS state TEXT DEFAULT \'Selangor\';'
+      'ALTER TABLE sites ADD COLUMN IF NOT EXISTS state TEXT DEFAULT \'Selangor\';',
+      'ALTER TABLE sites ADD COLUMN IF NOT EXISTS site_type TEXT NOT NULL DEFAULT \'external\';',
+      'ALTER TABLE sites ALTER COLUMN latitude DROP NOT NULL;',
+      'ALTER TABLE sites ALTER COLUMN longitude DROP NOT NULL;',
+      'ALTER TABLE checkins ADD COLUMN IF NOT EXISTS location_address TEXT;',
+      'CREATE INDEX IF NOT EXISTS idx_checkins_site_created ON checkins(site_id, created_at DESC);'
     ];
     for (const sql of siteCols) {
       await client.query(sql);

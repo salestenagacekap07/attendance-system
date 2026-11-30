@@ -656,6 +656,7 @@
       <button type="button" class="tab-btn active" data-tab="tab-sites">🏢 Site Management</button>
       <button type="button" class="tab-btn" data-tab="tab-workers">👥 Worker Directory</button>
       <button type="button" class="tab-btn" data-tab="tab-attendance">📋 Daily Attendance Sheet & Advances</button>
+      <button type="button" class="tab-btn" data-tab="tab-internal">🚐 Internal & Drivers</button>
       <button type="button" class="tab-btn" data-tab="tab-live">📱 Live Mobile Clock-In & PIC Feed</button>
     </div>
 
@@ -718,6 +719,8 @@
             <select id="workerTypeFilter">
               <option value="">All Categories</option>
               <option value="Cleaner">Cleaner (Monthly Salary)</option>
+              <option value="Internal Cleaner">Internal Cleaner</option>
+              <option value="Driver">Driver</option>
               <option value="General Worker">General Worker (Daily Salary)</option>
               <option value="Landscaper">Landscaper</option>
             </select>
@@ -944,6 +947,70 @@
     </div>
 
     <!-- ========================================================================= -->
+    <!-- MODULE 3B: INTERNAL CLEANERS & DRIVERS — CLOCK-IN / OUT ADDRESS LOG (VIEW ONLY) -->
+    <!-- ========================================================================= -->
+    <div id="tab-internal" class="tab-content" style="display:none;">
+      <div class="panel">
+        <div class="panel-header">
+          <div>
+            <h2 class="panel-title"><span>🚐</span> Internal Cleaners & Drivers — Clock-In / Clock-Out Location Log</h2>
+          </div>
+          <button type="button" class="btn-secondary" id="refreshInternalLocBtn">🔄 Refresh Locations</button>
+        </div>
+
+        <div class="filter-bar" style="flex-wrap:wrap; align-items:flex-end;">
+          <div style="flex:1.3; min-width:170px;">
+            <label for="intSiteFilter">Internal Company / Site</label>
+            <select id="intSiteFilter"><option value="">All Internal Sites</option></select>
+          </div>
+          <div style="flex:1.2; min-width:160px;">
+            <label for="intWorkerFilter">Staff Name</label>
+            <select id="intWorkerFilter"><option value="">All Internal Staff</option></select>
+          </div>
+          <div style="flex:0.8; min-width:125px;">
+            <label for="intActionFilter">Action</label>
+            <select id="intActionFilter">
+              <option value="">In & Out</option>
+              <option value="time_in">🟢 Time In</option>
+              <option value="time_out">🔴 Time Out</option>
+            </select>
+          </div>
+          <div style="flex:0.9; min-width:135px;">
+            <label for="intStartDate">From Date</label>
+            <input type="date" id="intStartDate" />
+          </div>
+          <div style="flex:0.9; min-width:135px;">
+            <label for="intEndDate">To Date</label>
+            <input type="date" id="intEndDate" />
+          </div>
+          <div style="flex:1.2; min-width:160px;">
+            <label for="intSearchInput">Search Name / Address</label>
+            <input type="text" id="intSearchInput" placeholder="Name, code, or road..." />
+          </div>
+        </div>
+
+        <div class="table-container">
+          <table>
+            <thead>
+              <tr>
+                <th>Date & Time</th>
+                <th>Staff & Code</th>
+                <th>Category</th>
+                <th>Action</th>
+                <th>📍 Clock-In / Out Address & GPS</th>
+                <th>Status</th>
+                <th>PIC & Selfie</th>
+              </tr>
+            </thead>
+            <tbody id="internalLocTableBody">
+              <tr><td colspan="7" style="text-align:center; padding:20px; color:#64748b;">Loading internal staff clock-in & clock-out locations...</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <!-- ========================================================================= -->
     <!-- MODULE 4: LIVE MOBILE CLOCK-IN & PIC PHONE FEED -->
     <!-- ========================================================================= -->
     <div id="tab-live" class="tab-content" style="display:none;">
@@ -1065,6 +1132,24 @@
       </div>
       <form id="siteForm">
         <input type="hidden" id="formSiteId" />
+
+        <!-- Tickable Site Type: External vs Internal -->
+        <div class="form-group">
+          <label style="margin-bottom:6px;">Site Type *</label>
+          <div style="display:flex; gap:14px; flex-wrap:wrap; background:#f8fafc; padding:10px 14px; border:1px solid var(--border); border-radius:8px;">
+            <label style="display:inline-flex; align-items:center; gap:7px; font-weight:700; cursor:pointer; color:#0f172a;">
+              <input type="checkbox" id="chkSiteExternal" checked onchange="setSiteTypeMode('external')" />
+              📍 External Site (Client Site — Lat/Lon Required)
+            </label>
+            <label style="display:inline-flex; align-items:center; gap:7px; font-weight:700; cursor:pointer; color:#3730a3;">
+              <input type="checkbox" id="chkSiteInternal" onchange="setSiteTypeMode('internal')" />
+              🏢 Internal Site (Own Company — No Lat/Lon Needed)
+            </label>
+          </div>
+          <div id="siteInternalNotice" style="display:none; margin-top:6px; font-size:0.8rem; color:#3730a3; background:#eef2ff; border:1px solid #c7d2fe; border-radius:6px; padding:7px 10px;">
+            🚐 <strong>Internal Site Mode:</strong> Latitude &amp; Longitude are not required. Staff clock in from wherever they are and their live address &amp; GPS pin are sent to the PIC below.
+          </div>
+        </div>
         
         <div class="form-grid-2">
           <div class="form-group">
@@ -1116,7 +1201,7 @@
           </div>
         </div>
 
-        <div class="form-grid-3">
+        <div class="form-grid-3" id="siteGpsRow">
           <div class="form-group">
             <label for="formLatitude">Latitude *</label>
             <input type="number" step="any" id="formLatitude" placeholder="1.4312" required />
@@ -1192,6 +1277,12 @@
               <input type="checkbox" id="chkCleaner" checked /> Cleaner (Monthly)
             </label>
             <label style="display:inline-flex; align-items:center; gap:6px; font-weight:normal; white-space:nowrap;">
+              <input type="checkbox" id="chkInternalCleaner" /> Internal Cleaner
+            </label>
+            <label style="display:inline-flex; align-items:center; gap:6px; font-weight:normal; white-space:nowrap;">
+              <input type="checkbox" id="chkDriver" /> Driver
+            </label>
+            <label style="display:inline-flex; align-items:center; gap:6px; font-weight:normal; white-space:nowrap;">
               <input type="checkbox" id="chkGeneral" checked /> General Worker (Daily)
             </label>
             <label style="display:inline-flex; align-items:center; gap:6px; font-weight:normal; white-space:nowrap;">
@@ -1240,6 +1331,8 @@
             <label for="formWorkerType">Worker Category *</label>
             <select id="formWorkerType" required>
               <option value="Cleaner">Cleaner</option>
+              <option value="Internal Cleaner">Internal Cleaner</option>
+              <option value="Driver">Driver</option>
               <option value="General Worker">General Worker</option>
               <option value="Landscaper">Landscaper</option>
             </select>
@@ -1576,6 +1669,22 @@
     </div>
   </div>
 
+  <!-- Modal: Timemark-Style Selfie & Location Preview -->
+  <div class="modal-backdrop" id="selfiePreviewModal">
+    <div class="modal-box" style="max-width:520px;">
+      <div class="modal-header">
+        <h3 class="modal-title" id="selfieModalTitle">📸 Clock-In / Out Location &amp; Selfie</h3>
+        <button type="button" class="modal-close" onclick="closeModal('selfiePreviewModal')">&times;</button>
+      </div>
+      <div id="selfieModalBody" style="text-align:center; padding:10px 0;">
+        Loading photo...
+      </div>
+      <div style="display:flex; justify-content:flex-end; margin-top:14px;">
+        <button type="button" class="btn-secondary" onclick="closeModal('selfiePreviewModal')">Close</button>
+      </div>
+    </div>
+  </div>
+
   <!-- ========================================================================= -->
   <!-- JAVASCRIPT LOGIC -->
   <!-- ========================================================================= -->
@@ -1612,8 +1721,33 @@
         document.getElementById(target).style.display = 'block';
 
         if (target === 'tab-live') loadLiveFeed();
+        if (target === 'tab-internal') loadInternalLocations();
       });
     });
+
+    // Site Type Mode (External vs Internal) — hides Lat/Lon when Internal is ticked
+    window.setSiteTypeMode = function(mode) {
+      const isInternal = mode === 'internal';
+      const chkExt = document.getElementById('chkSiteExternal');
+      const chkInt = document.getElementById('chkSiteInternal');
+      const gpsRow = document.getElementById('siteGpsRow');
+      const latInput = document.getElementById('formLatitude');
+      const lonInput = document.getElementById('formLongitude');
+      const notice = document.getElementById('siteInternalNotice');
+
+      if (chkExt) chkExt.checked = !isInternal;
+      if (chkInt) chkInt.checked = isInternal;
+      if (gpsRow) gpsRow.style.display = isInternal ? 'none' : 'grid';
+      if (notice) notice.style.display = isInternal ? 'block' : 'none';
+      if (latInput) {
+        latInput.required = !isInternal;
+        if (isInternal) latInput.value = '';
+      }
+      if (lonInput) {
+        lonInput.required = !isInternal;
+        if (isInternal) lonInput.value = '';
+      }
+    };
 
     // Worker Salary Basis Helper (Monthly or Daily)
     function updateWorkerSalaryLabels() {
@@ -1740,13 +1874,20 @@
         sites = await res.json();
 
         // Populate dropdowns across views
-        const opts = sites.map(s => `<option value="${s.id}">${s.name} (${s.state || 'Selangor'})</option>`).join('');
+        const opts = sites.map(s => `<option value="${s.id}">${s.name}${s.site_type === 'internal' ? ' [Internal]' : ''} (${s.state || 'Selangor'})</option>`).join('');
         document.getElementById('attSiteSelect').innerHTML = opts;
         document.getElementById('workerSiteFilter').innerHTML = '<option value="">All Sites</option>' + opts;
         document.getElementById('liveSiteFilter').innerHTML = '<option value="">All Sites</option>' + opts;
         document.getElementById('formWorkerSite').innerHTML = opts;
         document.getElementById('modalAttSite').innerHTML = opts;
         document.getElementById('modalAdvSite').innerHTML = opts;
+
+        const internalSites = sites.filter(s => s.site_type === 'internal');
+        const intSiteEl = document.getElementById('intSiteFilter');
+        if (intSiteEl) {
+          intSiteEl.innerHTML = '<option value="">All Internal Sites</option>' +
+            internalSites.map(s => `<option value="${s.id}">${s.name} (${s.state || 'Selangor'})</option>`).join('');
+        }
 
         // Render Sites Table
         const tbody = document.getElementById('sitesTableBody');
@@ -1756,14 +1897,21 @@
         }
 
         tbody.innerHTML = sites.map(s => {
+          const isInternal = (s.site_type || 'external') === 'internal';
           const types = Array.isArray(s.allowed_worker_types) ? s.allowed_worker_types.join(', ') : 'Cleaner';
           const waLink = `https://wa.me/${s.pic_phone}?text=${encodeURIComponent('Hello ' + (s.pic_name || 'PIC') + ', testing WhatsApp link from Operations.')}`;
+          const siteTypeBadge = isInternal
+            ? '<span class="badge" style="background:#e0e7ff; color:#3730a3; margin-left:6px; font-size:0.72rem;">🏢 Internal</span>'
+            : '<span class="badge badge-monthly" style="margin-left:6px; font-size:0.72rem;">📍 External</span>';
+          const gpsLine = isInternal
+            ? '<span style="font-size:0.78rem; color:#4f46e5; font-weight:600;">🚐 Any Location (Live Address &amp; GPS to PIC)</span>'
+            : `<span style="font-size:0.78rem; color:#64748b;">GPS: ${s.latitude !== null && s.latitude !== undefined ? Number(s.latitude).toFixed(4) : '—'}, ${s.longitude !== null && s.longitude !== undefined ? Number(s.longitude).toFixed(4) : '—'} (±${s.radius_meters || 150}m)</span>`;
           return `
             <tr>
               <td>
-                <strong>${s.name}</strong>
-                <span class="badge badge-ot" style="margin-left:6px; font-size:0.72rem;">📍 ${s.state || 'Selangor'}</span><br/>
-                <span style="font-size:0.78rem; color:#64748b;">GPS: ${s.latitude?.toFixed(4)}, ${s.longitude?.toFixed(4)} (±${s.radius_meters || 150}m)</span>
+                <strong>${s.name}</strong>${siteTypeBadge}
+                <span class="badge badge-ot" style="margin-left:4px; font-size:0.72rem;">📍 ${s.state || 'Selangor'}</span><br/>
+                ${gpsLine}
               </td>
               <td>
                 <strong>${s.pic_name || '—'}</strong><br/>
@@ -1781,7 +1929,7 @@
                 <div style="display:flex; gap:6px; flex-wrap:wrap;">
                   <button type="button" class="btn-secondary btn-sm" onclick="editSite(${s.id})">✏️ Edit</button>
                   <a href="${waLink}" target="_blank" class="btn-secondary btn-sm" title="Chat with PIC on WhatsApp">💬 Chat PIC</a>
-                  <button type="button" class="btn-danger btn-sm" onclick="deleteSite(${s.id}, '${s.name}')">🗑️</button>
+                  <button type="button" class="btn-danger btn-sm" onclick="deleteSite(${s.id}, '${s.name.replace(/'/g, "\\'")}')">🗑️</button>
                 </div>
               </td>
             </tr>
@@ -1799,6 +1947,7 @@
       document.getElementById('formSiteId').value = '';
       document.getElementById('formSiteState').value = 'Selangor';
       document.getElementById('formOpeningDate').value = new Date().toISOString().substring(0, 10);
+      setSiteTypeMode('external');
       setDaysPreset('Mon-Fri');
       document.getElementById('siteModalTitle').textContent = '🏢 Create New Site';
       openModal('siteModal');
@@ -1807,6 +1956,7 @@
     window.editSite = function(id) {
       const s = sites.find(x => x.id === id);
       if (!s) return;
+      const isInternal = (s.site_type || 'external') === 'internal';
       document.getElementById('formSiteId').value = s.id;
       document.getElementById('formSiteName').value = s.name;
       document.getElementById('formSiteState').value = s.state || 'Selangor';
@@ -1814,8 +1964,11 @@
       document.getElementById('formPicPhone').value = s.pic_phone || '';
       document.getElementById('formPicEmail').value = s.pic_email || '';
       document.getElementById('formOpeningDate').value = s.opening_date ? s.opening_date.substring(0, 10) : '';
-      document.getElementById('formLatitude').value = s.latitude;
-      document.getElementById('formLongitude').value = s.longitude;
+      setSiteTypeMode(isInternal ? 'internal' : 'external');
+      if (!isInternal) {
+        document.getElementById('formLatitude').value = s.latitude ?? '';
+        document.getElementById('formLongitude').value = s.longitude ?? '';
+      }
       setSelectedWorkingDays(s.working_days_pattern || 'Mon-Fri');
       document.getElementById('formTimeStart').value = s.working_time_start || '09:00';
       document.getElementById('formTimeEnd').value = s.working_time_end || '17:00';
@@ -1823,6 +1976,8 @@
 
       const allowed = Array.isArray(s.allowed_worker_types) ? s.allowed_worker_types : ['Cleaner'];
       document.getElementById('chkCleaner').checked = allowed.includes('Cleaner');
+      document.getElementById('chkInternalCleaner').checked = allowed.includes('Internal Cleaner');
+      document.getElementById('chkDriver').checked = allowed.includes('Driver');
       document.getElementById('chkGeneral').checked = allowed.includes('General Worker');
       document.getElementById('chkLandscaper').checked = allowed.includes('Landscaper');
 
@@ -1849,20 +2004,32 @@
     document.getElementById('siteForm').addEventListener('submit', async (e) => {
       e.preventDefault();
       const id = document.getElementById('formSiteId').value;
+      const isInternal = document.getElementById('chkSiteInternal').checked;
       const allowed = [];
       if (document.getElementById('chkCleaner').checked) allowed.push('Cleaner');
+      if (document.getElementById('chkInternalCleaner').checked) allowed.push('Internal Cleaner');
+      if (document.getElementById('chkDriver').checked) allowed.push('Driver');
       if (document.getElementById('chkGeneral').checked) allowed.push('General Worker');
       if (document.getElementById('chkLandscaper').checked) allowed.push('Landscaper');
+
+      const rawLat = document.getElementById('formLatitude').value;
+      const rawLon = document.getElementById('formLongitude').value;
+
+      if (!isInternal && (rawLat === '' || rawLon === '')) {
+        alert('Latitude and Longitude are required for External sites.');
+        return;
+      }
 
       const payload = {
         name: document.getElementById('formSiteName').value.trim(),
         state: document.getElementById('formSiteState').value,
+        site_type: isInternal ? 'internal' : 'external',
         pic_name: document.getElementById('formPicName').value.trim(),
         pic_phone: document.getElementById('formPicPhone').value.trim(),
         pic_email: document.getElementById('formPicEmail').value.trim(),
         opening_date: document.getElementById('formOpeningDate').value,
-        latitude: parseFloat(document.getElementById('formLatitude').value),
-        longitude: parseFloat(document.getElementById('formLongitude').value),
+        latitude: isInternal ? null : parseFloat(rawLat),
+        longitude: isInternal ? null : parseFloat(rawLon),
         working_days_pattern: getSelectedWorkingDays(),
         working_time_start: document.getElementById('formTimeStart').value,
         working_time_end: document.getElementById('formTimeEnd').value,
@@ -1940,9 +2107,18 @@
 
         document.getElementById('kpiWorkers').textContent = workers.length;
 
-        // Also update modal worker dropdown
+        // Also update modal worker dropdown & internal staff filter
         const workerOpts = workers.map(w => `<option value="${w.id}">${w.name} (${w.employee_code}) - ${w.site_name}</option>`).join('');
         document.getElementById('modalAttWorker').innerHTML = workerOpts;
+
+        const intWorkerEl = document.getElementById('intWorkerFilter');
+        if (intWorkerEl) {
+          const intWorkers = workers.filter(w => w.site_type === 'internal');
+          const prevVal = intWorkerEl.value;
+          intWorkerEl.innerHTML = '<option value="">All Internal Staff</option>' +
+            intWorkers.map(w => `<option value="${w.id}">${w.name} (${w.employee_code}) — ${w.worker_type}</option>`).join('');
+          if (prevVal) intWorkerEl.value = prevVal;
+        }
       } catch (err) {
         console.error('Failed to load workers', err);
       }
@@ -2787,7 +2963,16 @@
             `;
           }
 
-          const dist = r.distance_meters !== null ? `${Math.round(r.distance_meters)}m` : '—';
+          const isInternal = (r.site_type || 'external') === 'internal';
+          let dist = r.distance_meters !== null ? `${Math.round(r.distance_meters)}m` : '—';
+          if (isInternal) {
+            const hasC = r.latitude !== null && r.latitude !== undefined && r.longitude !== null && r.longitude !== undefined;
+            const mapUrl = hasC ? `https://maps.google.com/?q=${Number(r.latitude).toFixed(6)},${Number(r.longitude).toFixed(6)}` : '';
+            dist = `<div style="max-width:240px; font-size:0.78rem; line-height:1.35;">
+              <span style="color:#3730a3; font-weight:700;">🚐 ${r.location_address || (hasC ? `${Number(r.latitude).toFixed(5)}, ${Number(r.longitude).toFixed(5)}` : 'Internal')}</span>
+              ${mapUrl ? `<br/><a href="${mapUrl}" target="_blank" rel="noopener" style="color:#2563eb; font-weight:600; text-decoration:none;">🗺️ Map</a>` : ''}
+            </div>`;
+          }
           const timeStr = r.created_at ? new Date(r.created_at).toLocaleString('en-MY', { timeZone: 'Asia/Kuala_Lumpur', dateStyle: 'short', timeStyle: 'short' }) : '—';
 
           return `
@@ -2795,7 +2980,7 @@
               <td><span style="font-size:0.8rem; font-family:monospace;">${timeStr}</span></td>
               <td><strong>${r.cleaner_name}</strong></td>
               <td><code>${r.employee_code}</code></td>
-              <td>${r.site_name}</td>
+              <td>${r.site_name}${isInternal ? ' <span class="badge" style="background:#e0e7ff;color:#3730a3;font-size:0.7rem;">Internal</span>' : ''}</td>
               <td>${typeBadge}</td>
               <td>${dist}</td>
               <td>${stBadge}</td>
@@ -2812,6 +2997,149 @@
 
     document.getElementById('liveSiteFilter').addEventListener('change', loadLiveFeed);
     document.getElementById('liveStatusFilter').addEventListener('change', loadLiveFeed);
+
+    // ==========================================
+    // MODULE 4B: INTERNAL CLEANERS & DRIVERS — LOCATION LOG (VIEW ONLY)
+    // ==========================================
+    async function loadInternalLocations() {
+      const siteId = document.getElementById('intSiteFilter').value;
+      const workerId = document.getElementById('intWorkerFilter').value;
+      const actionType = document.getElementById('intActionFilter').value;
+      const startDate = document.getElementById('intStartDate').value;
+      const endDate = document.getElementById('intEndDate').value;
+      const search = document.getElementById('intSearchInput').value.trim();
+
+      const params = new URLSearchParams();
+      if (siteId) params.set('site_id', siteId);
+      if (workerId) params.set('worker_id', workerId);
+      if (actionType) params.set('action_type', actionType);
+      if (startDate) params.set('start_date', startDate);
+      if (endDate) params.set('end_date', endDate);
+      if (search) params.set('search', search);
+
+      const tbody = document.getElementById('internalLocTableBody');
+      try {
+        const res = await fetch(`/api/operations/internal-locations?${params.toString()}`);
+        const data = await res.json();
+        const rows = data.rows || [];
+
+        if (!rows.length) {
+          tbody.innerHTML = '<tr><td colspan="7" style="text-align:center; padding:22px; color:#64748b;">No internal cleaner or driver clock-in/out records found yet. Create an Internal site in Site Management and assign your internal staff there.</td></tr>';
+          return;
+        }
+
+        tbody.innerHTML = rows.map(r => {
+          const isOut = r.action_type === 'time_out';
+          const typeBadge = isOut
+            ? '<span class="badge badge-absent">🔴 Time Out</span>'
+            : '<span class="badge badge-present">🟢 Time In</span>';
+
+          let stBadge = `<span class="badge badge-leave">${r.status}</span>`;
+          if (r.status === 'approved') stBadge = '<span class="badge badge-present">Approved ✅</span>';
+          else if (r.status === 'rejected') stBadge = '<span class="badge badge-absent">Rejected ❌</span>';
+          else if (r.status === 'pending') stBadge = '<span class="badge badge-halfday">Pending PIC ⏳</span>';
+
+          const timeStr = r.created_at
+            ? new Date(r.created_at).toLocaleString('en-MY', { timeZone: 'Asia/Kuala_Lumpur', dateStyle: 'medium', timeStyle: 'short' })
+            : '—';
+
+          const hasCoords = r.latitude !== null && r.latitude !== undefined && r.longitude !== null && r.longitude !== undefined;
+          const latStr = hasCoords ? Number(r.latitude).toFixed(6) : '';
+          const lonStr = hasCoords ? Number(r.longitude).toFixed(6) : '';
+          const mapUrl = hasCoords ? `https://maps.google.com/?q=${latStr},${lonStr}` : '';
+          const appUrl = `${window.location.origin}/approve.html?token=${r.approval_token}`;
+
+          return `
+            <tr>
+              <td><strong style="font-size:0.82rem; font-family:monospace;">${timeStr}</strong></td>
+              <td>
+                <strong>${r.cleaner_name}</strong><br/>
+                <code>${r.employee_code}</code> <span style="font-size:0.75rem; color:#64748b;">(${r.site_name})</span>
+              </td>
+              <td><span class="badge badge-ot">${r.worker_type || 'Internal'}</span></td>
+              <td>${typeBadge}</td>
+              <td style="max-width:340px;">
+                <div style="font-weight:600; color:#0f172a; font-size:0.85rem; line-height:1.4;">
+                  📍 ${r.location_address || 'Address unavailable (see GPS coordinates)'}
+                </div>
+                ${hasCoords ? `
+                  <div style="font-size:0.76rem; color:#64748b; font-family:monospace; margin-top:3px;">
+                    🌐 ${latStr}, ${lonStr}
+                    &nbsp;&bull;&nbsp;
+                    <a href="${mapUrl}" target="_blank" rel="noopener" style="color:#2563eb; font-family:inherit; font-weight:700; text-decoration:none;">🗺️ View on Map &rarr;</a>
+                  </div>
+                ` : ''}
+              </td>
+              <td>${stBadge}${r.remark ? `<div style="font-size:0.74rem; color:#64748b; margin-top:3px; font-style:italic;">"${r.remark}"</div>` : ''}</td>
+              <td>
+                <div style="font-size:0.78rem; color:#475569; margin-bottom:4px;">${r.pic_name || 'OPS PIC'}</div>
+                <div style="display:flex; gap:4px; flex-wrap:wrap;">
+                  ${r.has_photo ? `<button type="button" class="btn-secondary btn-sm" onclick="viewCheckinSelfie(${r.id})">📸 Selfie</button>` : ''}
+                  ${r.status === 'pending' ? `<a href="${appUrl}" target="_blank" class="btn-sm btn-secondary">🔗 Review</a>` : ''}
+                </div>
+              </td>
+            </tr>
+          `;
+        }).join('');
+      } catch (err) {
+        console.error('Failed to load internal locations', err);
+        tbody.innerHTML = '<tr><td colspan="7" style="text-align:center; padding:20px; color:#dc2626;">Error loading internal locations.</td></tr>';
+      }
+    }
+
+    window.viewCheckinSelfie = async function(id) {
+      const body = document.getElementById('selfieModalBody');
+      const title = document.getElementById('selfieModalTitle');
+      body.innerHTML = '<div style="padding:24px; color:#64748b;">Loading Timemark selfie & location...</div>';
+      openModal('selfiePreviewModal');
+
+      try {
+        const res = await fetch(`/api/operations/checkin-photo/${id}`);
+        const d = await res.json();
+        if (!res.ok) {
+          body.innerHTML = `<div style="color:#dc2626; padding:16px;">${d.error || 'Unable to load selfie.'}</div>`;
+          return;
+        }
+        const isOut = d.action_type === 'time_out';
+        const timeStr = d.created_at
+          ? new Date(d.created_at).toLocaleString('en-MY', { timeZone: 'Asia/Kuala_Lumpur', dateStyle: 'medium', timeStyle: 'short' })
+          : '—';
+        const hasCoords = d.latitude !== null && d.latitude !== undefined && d.longitude !== null && d.longitude !== undefined;
+        const latStr = hasCoords ? Number(d.latitude).toFixed(6) : '';
+        const lonStr = hasCoords ? Number(d.longitude).toFixed(6) : '';
+        const mapUrl = hasCoords ? `https://maps.google.com/?q=${latStr},${lonStr}` : '';
+
+        title.textContent = `📸 ${d.cleaner_name} (${d.employee_code}) — ${isOut ? 'Time Out' : 'Time In'}`;
+
+        body.innerHTML = `
+          ${d.photo_data ? `
+            <div style="position:relative; display:inline-block; width:100%; border-radius:10px; overflow:hidden; border:1px solid #cbd5e1;">
+              <img src="${d.photo_data}" alt="Selfie" style="width:100%; max-height:380px; object-fit:cover; display:block;" />
+              <div style="position:absolute; left:0; right:0; bottom:0; background:rgba(15,23,42,0.8); color:#f8fafc; padding:10px 12px; text-align:left; font-size:0.78rem; line-height:1.4;">
+                <div style="font-weight:700; color:#38bdf8;">🕒 ${timeStr} &bull; ${isOut ? 'TIME OUT 🔴' : 'TIME IN 🟢'}</div>
+                ${d.location_address ? `<div style="margin-top:2px;">📍 ${d.location_address}</div>` : ''}
+                ${hasCoords ? `<div style="color:#cbd5e1; font-family:monospace; margin-top:2px;">🌐 ${latStr}, ${lonStr}</div>` : ''}
+              </div>
+            </div>
+          ` : '<div style="padding:18px; color:#64748b;">Selfie was auto-cleaned after 60 days. Location record preserved below.</div>'}
+          <div style="text-align:left; background:#f8fafc; border:1px solid #e2e8f0; border-radius:8px; padding:10px 12px; margin-top:12px; font-size:0.84rem; line-height:1.5;">
+            <div><strong>Company:</strong> ${d.site_name} (${d.worker_type || 'Internal'})</div>
+            <div><strong>📍 Address:</strong> ${d.location_address || '—'}</div>
+            ${hasCoords ? `<div><strong>🌐 GPS:</strong> <code>${latStr}, ${lonStr}</code> &nbsp;<a href="${mapUrl}" target="_blank" rel="noopener" style="color:#2563eb; font-weight:700; text-decoration:none;">🗺️ Open in Google Maps &rarr;</a></div>` : ''}
+          </div>
+        `;
+      } catch (err) {
+        body.innerHTML = '<div style="color:#dc2626; padding:16px;">Network error loading selfie.</div>';
+      }
+    };
+
+    document.getElementById('intSiteFilter').addEventListener('change', loadInternalLocations);
+    document.getElementById('intWorkerFilter').addEventListener('change', loadInternalLocations);
+    document.getElementById('intActionFilter').addEventListener('change', loadInternalLocations);
+    document.getElementById('intStartDate').addEventListener('change', loadInternalLocations);
+    document.getElementById('intEndDate').addEventListener('change', loadInternalLocations);
+    document.getElementById('intSearchInput').addEventListener('input', loadInternalLocations);
+    document.getElementById('refreshInternalLocBtn').addEventListener('click', loadInternalLocations);
 
     // ==========================================
     // SUMMARY STATS
@@ -2838,6 +3166,7 @@
       await loadSites();
       await loadWorkers();
       await loadAttendanceSheet(false);
+      await loadInternalLocations();
       await loadArchiveStatus();
       showToast('🔄 Dashboard refreshed with latest live data.');
     });
